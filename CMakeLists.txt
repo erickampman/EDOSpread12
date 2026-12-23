@@ -19,6 +19,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # EDOSPREAD12_UW_CORE_DIR points at another uw-core clone (e.g. ../uw-core) to build
 # against a change that isn't pushed and pinned yet.
 set(EDOSPREAD12_UW_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/uw-core" CACHE PATH "uw-core source")
+# The version the editor's header shows: project(VERSION) with `git describe` added
+# (uw-core's cmake/UwVersion.cmake), so a dev build differs from a release built on its tag.
+# EDOSPREAD12_VERSION_STRING stays the plain number, for the CLAP descriptor.
+include("${EDOSPREAD12_UW_CORE_DIR}/cmake/UwVersion.cmake")
+uw_version_string(EDOSPREAD12_VERSION_DISPLAY "${PROJECT_VERSION}")
+message(STATUS "${PROJECT_NAME} version (shown): ${EDOSPREAD12_VERSION_DISPLAY}")
+# Only the editor's file gets it, so a commit (which configures again) rebuilds that file alone.
+set_property(SOURCE src/UI/EDOSpread12UI.cpp APPEND PROPERTY COMPILE_DEFINITIONS EDOSPREAD12_VERSION_DISPLAY="${EDOSPREAD12_VERSION_DISPLAY}")
 set(UW_CORE_UMP_ONLY ON CACHE BOOL "" FORCE)
 set(UW_CORE_TESTS OFF CACHE BOOL "" FORCE)
 # uw::clap-notes (ClapNoteRemap, the CLAP note dialect) builds against EDOSpread12's own CLAP SDK.

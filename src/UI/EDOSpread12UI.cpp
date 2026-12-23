@@ -31,6 +31,7 @@
 #include "Dropdown.hpp"
 #include "FactsView.hpp"
 #include "HelpButton.hpp"
+#include "uw/dgl/VersionText.hpp"   // uw-core: the version in the header
 #include "EmbeddedResources.hpp"   // build-time: the logo's bytes
 #include "GroupBox.hpp"
 #include "Knob.hpp"
@@ -277,7 +278,10 @@ protected:
         fillColor(kTitle);
         const float after = text(fTitleX, 22 * s, "EDO", nullptr);
         fillColor(kAccent);
-        text(after, 22 * s, "Spread12", nullptr);
+        const float end = text(after, 22 * s, "Spread12", nullptr);
+        // The version (uw-core's cmake/UwVersion.cmake), before Help: a dev build shows its commit.
+        DGL_NAMESPACE::uwversion::drawAt(*this, end + 10 * s, 23 * s, "v" EDOSPREAD12_VERSION_DISPLAY, 12 * s,
+                                         static_cast<float>(fHelp->getAbsoluteX()) - 10 * s, Color(110, 114, 122));
     }
     void onResize(const ResizeEvent& ev) override {
         UI::onResize(ev);
