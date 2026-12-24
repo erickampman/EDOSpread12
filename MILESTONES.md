@@ -77,5 +77,5 @@
 - [x] MPE output (a channel per note, bent to pitch): microtones where MIDI 2.0 can't go, as in REAPER (2026-12-24; docs/design.md, "MPE output"). Measured into PlainOldSynth's CLAP over MIDI 1.0 alone: 31-EDO within 0.2 cents, against up to 19 without it
 - [x] MPE output by hand: REAPER on the Mac and on Linux passes (2026-12-24)
 - [x] MPE output, a bug: with MPE coming in (KeyboardEDO with its MPE on) the pitch wheel bent 24 times too far. Fixed 2026-12-24 (docs/design.md, "MPE output"), with a test
-- [ ] By hand: KeyboardEDO with its MPE on into EDOSpread12's MPE output in REAPER, on the Mac and Linux: the Bend wheel bends as far as it says
+- [x] By hand: KeyboardEDO with its MPE on into EDOSpread12's MPE output in REAPER, on the Mac and Linux: the Bend wheel bends as far as it says. Passes on both (2026-12-24)
 - [ ] MPE input: an MPE controller's per-note bends, pressure and CC 74 to their own notes, not to every note
