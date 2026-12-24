@@ -12,6 +12,11 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
   synth's MPE needs to be on too, with a bend range of 48.
 - The editor's header shows the version; a build off a release's tag adds its commit.
 
+### Known gaps
+
+- MPE output reads its input as an ordinary keyboard's. An MPE controller's per-note bends, pressure
+  and timbre move every note, so turn the sender's own MPE off (KeyboardEDO's too).
+
 ## [0.9.3] - 2026-12-19
 
 No changes; released with the other products at 0.9.3.

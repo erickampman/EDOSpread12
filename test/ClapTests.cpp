@@ -700,6 +700,61 @@ void testMpeKeyboardMessages() {
     CHECK(synth.clean && synth.notes.empty() && synth.master.back().bytes[1] == 123);
 }
 
+// An RPN's selection and data entry, as MIDI 1.0.
+void rpn(Input& in, uint8_t channel, uint8_t lsb, uint8_t value) {
+    in.midi1(0, uint8_t(0xB0 | channel), 101, 0);
+    in.midi1(0, uint8_t(0xB0 | channel), 100, lsb);
+    in.midi1(0, uint8_t(0xB0 | channel), 6, value);
+}
+
+// A sender with its own MPE on (KeyboardEDO) gives its member channels ±48. That isn't its wheel's
+// range, which is the master channel's.
+void testMpeFromAnMpeSender() {
+    Instance r;
+    if (!r.ok()) return;
+    Receiver synth;
+    Input in;
+    setMpe19(in);
+    rpn(in, 0, 6, 15);                                                // a lower zone of 15 members
+    rpn(in, 0, 0, 2);
+    for (uint8_t c = 1; c < 16; ++c) rpn(in, c, 0, 48);
+    in.midi1(1, 0x91, 72, 100);
+    synth.take(r.process(in));
+    CHECK(synth.range[0] == 2 && synth.range[1] == 48 && synth.members == 15);
+    Input wheel;
+    wheel.midi1(0, 0xE0, 0, 96);                                      // half up
+    synth.take(r.process(wheel));
+    CHECK(synth.bend[0] * synth.range[0] == 1.0 && synth.hears(0, kC5));
+    // A member channel's fine and stepped data entry are no more the wheel's than its coarse one.
+    Input fine;
+    for (uint8_t number : {38, 96, 97}) fine.midi1(0, 0xB1, number, 50);
+    CHECK(r.process(fine).empty());
+    // The wheel's own range still counts, and other parameters still pass.
+    Input own;
+    rpn(own, 0, 0, 7);
+    rpn(own, 1, 1, 64);
+    const auto out = r.process(own);
+    synth.take(out);
+    CHECK(synth.range[0] == 7 && out.size() == 6);
+    // The zone taken down (its MPE switched off): any channel's range is the keyboard's again.
+    Input down;
+    rpn(down, 0, 6, 0);
+    rpn(down, 1, 0, 12);
+    synth.take(r.process(down));
+    CHECK(synth.range[0] == 12 && synth.members == 15);
+    // An upper zone's master is channel 16, its members below it.
+    Input upper;
+    rpn(upper, 15, 6, 3);
+    rpn(upper, 14, 0, 48);
+    rpn(upper, 12, 0, 48);
+    synth.take(r.process(upper));
+    CHECK(synth.range[0] == 12);
+    Input outside;
+    rpn(outside, 11, 0, 5);
+    synth.take(r.process(outside));
+    CHECK(synth.range[0] == 5);
+}
+
 void testMpeExpression() {
     Instance r;
     if (!r.ok()) return;
@@ -897,6 +952,7 @@ int main(int argc, char** argv) {
     testClapNotes();
     testMpeFromEveryDialect();
     testMpeKeyboardMessages();
+    testMpeFromAnMpeSender();
     testMpeExpression();
     testMpeSetup();
     testMpePolyphony();

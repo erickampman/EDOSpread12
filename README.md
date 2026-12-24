@@ -71,7 +71,7 @@ a channel's messages to MPE's master channel.
 - **MPE output,** an option, for hosts that carry only MIDI 1.0, such as REAPER: each note goes out on
   its own channel (2 to 16, 15 notes at once), bent to its step within 0.3 cents. Turn on MPE in the
   synth too, with a per-note bend range of 48 semitones. Play it from a keyboard with its own MPE
-  off (KeyboardEDO's too): with both on, the pitch wheel bends much too far.
+  off (KeyboardEDO's too): with both on, each new note moves the wheel, and glides move every note.
 - **No stuck notes.** Each sounding note remembers where it went, so changing the map while notes
   are held moves only new notes. Two keys landing on one step end cleanly.
 

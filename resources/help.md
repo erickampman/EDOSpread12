@@ -154,8 +154,8 @@ Refills all 12 keys with the current Fill, over any hand edits. Use it to start 
 - **Two keys on one step** both sound, each on its own channel.
 - **The pitch wheel, pedal and other controllers** go to channel 1, MPE's master channel, for every note. A synth with its MPE off may play in tune but ignore them.
 - **One note's own pressure, bend and timbre** go with that note. Other CLAP note expressions (volume, pan, vibrato, expression) are dropped.
-- **Play it from an ordinary keyboard.** An MPE controller's own per-note bends aren't read as such: they'd move every note, and its pitch wheel may bend much too far.
-- **From KeyboardEDO, leave its MPE off** and set it to 12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes are in tune, but KeyboardEDO's Bend wheel bends about 24 times too far.
+- **Play it from an ordinary keyboard.** An MPE controller's own per-note bends, pressure and timbre aren't read as such: they'd move every note.
+- **From KeyboardEDO, leave its MPE off** and set it to 12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes keep their steps, but each new one moves the pitch wheel, and glides move every note.
 
 **After you change the synth**, or its MPE switch, the next note played with no others held (and the pedal up) puts the pitches right. **Switching MPE output with keys held** changes only the notes you play next.
 :::
@@ -242,7 +242,7 @@ The Unlikelyware synths play Pitch 7.9, and PlainOldSynth, StruckSynth, StruckRo
 ## Troubleshooting {#troubleshooting}
 - **It sounds like 12-EDO.** The host sends MIDI 1.0 and takes no MIDI 2.0, or the synth ignores Pitch 7.9 and tuning expressions. Turn on [MPE output](#mpe), and MPE in the synth. See [Hosts and Microtones](#hosts).
 - **With MPE output on, the notes are out of tune.** The synth's MPE is off, or its bend range for each note isn't 48 semitones.
-- **With MPE output on, the pitch wheel bends much too far.** What you're playing from sends MPE too. Turn its MPE off (KeyboardEDO's is under MIDI in its Settings).
+- **With MPE output on, the pitch wheel bends much too far.** What you're playing from sends MPE too, and the host doesn't pass on its setup. Turn its MPE off (KeyboardEDO's is under MIDI in its Settings).
 - **My hand edits disappeared.** Turning EDO or choosing a Fill in the editor refills all 12 keys.
 - **Changing a key didn't change the note I'm holding.** That's the design: only new notes take the new map.
 - **Two keys play the same note, and one cuts the other off.** They share a step. Move one, or turn on [MPE output](#mpe).

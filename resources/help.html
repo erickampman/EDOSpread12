@@ -546,11 +546,12 @@ off may play in tune but ignore them.</li>
 that note. Other CLAP note expressions (volume, pan, vibrato,
 expression) are dropped.</li>
 <li><strong>Play it from an ordinary keyboard.</strong> An MPE
-controller's own per-note bends aren't read as such: they'd move every
-note, and its pitch wheel may bend much too far.</li>
+controller's own per-note bends, pressure and timbre aren't read as
+such: they'd move every note.</li>
 <li><strong>From KeyboardEDO, leave its MPE off</strong> and set it to
-12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes are in
-tune, but KeyboardEDO's Bend wheel bends about 24 times too far.</li>
+12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes keep
+their steps, but each new one moves the pitch wheel, and glides move
+every note.</li>
 </ul>
 <p><strong>After you change the synth</strong>, or its MPE switch, the
 next note played with no others held (and the pedal up) puts the pitches
@@ -767,8 +768,9 @@ synth. See <a href="#hosts">Hosts and Microtones</a>.</li>
 synth's MPE is off, or its bend range for each note isn't 48
 semitones.</li>
 <li><strong>With MPE output on, the pitch wheel bends much too
-far.</strong> What you're playing from sends MPE too. Turn its MPE off
-(KeyboardEDO's is under MIDI in its Settings).</li>
+far.</strong> What you're playing from sends MPE too, and the host
+doesn't pass on its setup. Turn its MPE off (KeyboardEDO's is under MIDI
+in its Settings).</li>
 <li><strong>My hand edits disappeared.</strong> Turning EDO or choosing
 a Fill in the editor refills all 12 keys.</li>
 <li><strong>Changing a key didn't change the note I'm holding.</strong>

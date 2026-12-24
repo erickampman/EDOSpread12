@@ -132,19 +132,19 @@ MIDI 1.0, where every step is otherwise rounded to a semitone: REAPER first of a
   counted in processed frames.
 - **Notes** are found by input channel + key, or CLAP note id. Two keys on one step both sound.
 - **Channel messages go to the master channel,** whatever channel they came in on, as the notes are no
-  longer on it. RPN 0 sets the master's bend range; RPN 6 (another zone's setup) is dropped.
+  longer on it. RPN 0 sets the master's bend range; RPN 6 (another zone's setup) is noted (below) and
+  dropped.
 - **Per-note messages** go to the note's channel: pressure, per-note bend (MIDI 2.0's range, RPN 0/7,
   ±2 by default), Pitch 7.25, CC 74, and CLAP's tuning, pressure and brightness. The rest have no
   place in MPE and are dropped.
-- **An MPE controller as input isn't supported:** its member channels' bends would all go to the
-  master. Telling one from a keyboard on channel 3 needs its MCM, which a host may not pass on.
-- **Known bug: MPE in, as from KeyboardEDO with its MPE on** (2026-12-24, Mac and Linux; not fixed). The notes
-  are right (within 0.25 cents at 31-EDO), since only their keys count. But RPN 0 from any channel
-  sets the master's bend range, so the ±48 the sender's setup gives its member channels lands there,
-  and its wheel bends 24 times too far: 75 cents measured where 3 were meant. The fix: once an MCM has
-  come in, keep the master's range to RPN 0 on its own channel, and give a member channel's bend,
-  pressure and CC 74 to that channel's note. That would take in MPE controllers too, where the host
-  passes their MCM on.
+- **An MPE controller as input isn't supported:** its member channels' bends, pressure and CC 74 all go
+  to the master, so they move every note, and each new note's bend moves the wheel. Giving them to that
+  channel's note is the way, where the host passes the sender's MCM (RPN 6) on; without it, an MPE
+  controller can't be told from a keyboard on channel 3.
+- **A sender's member channels don't set the wheel's range** (found and fixed 2026-12-24). With MPE in,
+  as from KeyboardEDO with its MPE on, the ±48 its setup gives the member channels went to the master
+  too, as RPN 0 did from any channel, and the wheel bent 24 times too far. Now, once an MCM has come in,
+  RPN 0 on its zone's member channels is dropped. An MCM of no members ends that.
 - **Switched with keys held,** each note ends the way it began (`Plugin::direct`). Switched off, the
   zone is taken down after its last note: RPN 6 with no members, bends centred and ranges back to ±2,
   so a keyboard on channels 2-16 bends as before.

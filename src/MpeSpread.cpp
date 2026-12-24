@@ -138,13 +138,27 @@ std::size_t MpeSpread::perNote(const uw::MidiMessage& in, int channel, uw::MidiM
     return 0;   // no place in MPE
 }
 
+// Whether the channel carries single notes in a sender's own MPE zone.
+bool MpeSpread::isMember(int channel) const noexcept {
+    const Zones& z = zones_[std::size_t(channel / 16)];
+    const int    c = channel % 16;
+    return (c >= 1 && c <= z.lower) || (c <= 14 && c >= 15 - z.upper);
+}
+
 // Data entry for the RPN or NRPN the channel has selected.
 std::size_t MpeSpread::dataEntry(int channel, std::uint8_t number, std::uint8_t value,
                                  uw::MidiMessage* out) noexcept {
     const Parameter& p = parameters_[std::size_t(channel)];
     if (p.msb == 0x7F && p.lsb == 0x7F) return 0;   // none selected
     if (!p.nrpn && p.msb == 0) {
-        if (p.lsb == 6) return 0;   // another MPE zone's setup: this one is ours
+        if (p.lsb == 6) {   // another MPE zone's setup: noted, not passed on, as this one is ours
+            Zones&             z       = zones_[std::size_t(channel / 16)];
+            const std::uint8_t members = std::min<std::uint8_t>(value, 15);
+            if (number == 6 && channel % 16 == 0) z.lower = members;
+            else if (number == 6 && channel % 16 == 15) z.upper = members;
+            return 0;
+        }
+        if (p.lsb == 0 && isMember(channel)) return 0;   // its notes' range (±48), not the wheel's
         if (p.lsb == 0 || p.lsb == 7) {
             double& range = p.lsb == 0 ? masterRange_ : perNoteRange_;
             if (number == 6) range = value;

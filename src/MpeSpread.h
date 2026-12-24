@@ -11,7 +11,8 @@
 //   channel, 1, whatever channel it came in on.
 // - The zone's setup goes out before the first note, and again on a note into a silent zone, at most
 //   once a second: a synth put in or switched to MPE later has missed it (as KeyboardEDO's).
-// - The input is an ordinary keyboard's. An MPE controller's own zone isn't read.
+// - The input is an ordinary keyboard's. Of an MPE sender's own zone, only its size is read, so that
+//   its member channels' bend range isn't taken for the wheel's.
 //
 // Fixed size, no allocation or locking.
 
@@ -73,7 +74,11 @@ private:
         std::uint8_t msb = 0x7F, lsb = 0x7F;
         bool         nrpn = false;
     };
+    struct Zones {                   // the MPE zones a sender has set up on a group, by RPN 6
+        std::uint8_t lower = 0, upper = 0;   // member channels: 2 and up, 15 and down
+    };
 
+    bool isMember(int channel) const noexcept;
     static bool matches(const Note& n, int channel, int key, std::int32_t noteId) noexcept;
     template <typename F> std::size_t forEach(int channel, int key, std::int32_t noteId, F&& f) noexcept;
 
@@ -86,6 +91,7 @@ private:
     uw::ump::MpeEncoder        encoder_;
     std::array<Note, uw::ump::MpeEncoder::kMembers> notes_{};
     std::array<Parameter, 256> parameters_{};
+    std::array<Zones, 16>      zones_{};               // kept over a reset, as the ranges are
     int                        shift79_[128] = {};
     int                        nextId_       = 1;
     double                     masterRange_  = 2.0;    // the master channel's bend range, semitones
