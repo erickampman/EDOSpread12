@@ -1,8 +1,8 @@
 // ClapTests: drives the built EDOSpread12.clap through the CLAP C API, with no DAW: dlopen,
 // clap_entry, factory, then events in and the output events checked. SpreadCoreTests covers the
-// mapping; this covers the CLAP side: the descriptor, note ports and dialects, the 15 parameters
+// mapping; this covers the CLAP side: the descriptor, note ports and dialects, the 16 parameters
 // (names following the origin, text, flush), MIDI 1.0 promotion and when it's off, CLAP notes,
-// and state.
+// MPE output from every dialect, and state.
 //
 // Usage: edospread12-clap-tests /path/to/EDOSpread12.clap. Silent unless a check fails.
 
@@ -10,6 +10,7 @@
 
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -274,7 +275,7 @@ bool openLibrary(const std::string& path) {
 
 namespace ump = uw::ump;
 
-enum : clap_id { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3 };
+enum : clap_id { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = 15 };
 
 // 19-EDO from A, Nearest: the steps for keys A … G#.
 const int kNearest19[12] = {0, 2, 3, 5, 6, 8, 10, 11, 13, 14, 16, 17};
@@ -320,16 +321,16 @@ void testNotePorts() {
 void testParams() {
     Instance r;
     if (!r.ok()) return;
-    CHECK(r.params->count(r.plugin) == 15);
+    CHECK(r.params->count(r.plugin) == 16);
     const char* names[] = {"EDO", "Origin", "Fill", "Step A", "Step A#", "Step B", "Step C", "Step C#",
-                           "Step D", "Step D#", "Step E", "Step F", "Step F#", "Step G", "Step G#"};
-    for (clap_id i = 0; i < 15; ++i) {
+                           "Step D", "Step D#", "Step E", "Step F", "Step F#", "Step G", "Step G#", "MPE output"};
+    for (clap_id i = 0; i < 16; ++i) {
         clap_param_info_t info{};
         CHECK(r.params->get_info(r.plugin, i, &info));
         CHECK(info.id == i && std::strcmp(info.name, names[i]) == 0);
         CHECK((info.flags & CLAP_PARAM_IS_STEPPED) != 0);
         CHECK(r.value(i) == info.default_value);
-        if (i >= kStep0) CHECK(info.min_value == 0 && info.max_value == 96 && info.default_value == i - kStep0);
+        if (i >= kStep0 && i < kMpe) CHECK(info.min_value == 0 && info.max_value == 96 && info.default_value == i - kStep0);
     }
     clap_param_info_t info{};
     CHECK(r.params->get_info(r.plugin, kEdo, &info) && info.min_value == 1 && info.max_value == 96 &&
@@ -339,8 +340,13 @@ void testParams() {
     CHECK(r.params->get_info(r.plugin, kFill, &info) && info.default_value == 1 &&
           (info.flags & CLAP_PARAM_IS_ENUM) != 0);
 
+    CHECK(r.params->get_info(r.plugin, kMpe, &info) && info.default_value == 0 && info.max_value == 1 &&
+          (info.flags & CLAP_PARAM_IS_ENUM) != 0);
+
     char text[64];
     double v = 0;
+    CHECK(r.params->value_to_text(r.plugin, kMpe, 1, text, sizeof(text)) && std::strcmp(text, "On") == 0);
+    CHECK(r.params->text_to_value(r.plugin, kMpe, "on", &v) && v == 1);
     CHECK(r.params->value_to_text(r.plugin, kOrigin, 9, text, sizeof(text)) && std::strcmp(text, "A") == 0);
     CHECK(r.params->value_to_text(r.plugin, kFill, 0, text, sizeof(text)) && std::strcmp(text, "Floor") == 0);
     CHECK(r.params->value_to_text(r.plugin, kStep0 + 3, 5, text, sizeof(text)) && std::strcmp(text, "5") == 0);
@@ -530,7 +536,7 @@ void testState() {
         CHECK(r.state->save(r.plugin, &os));
     }
     CHECK(sink.bytes == "EDOSpread12 1\nedo 19\norigin 0\nfill 0\nstep1 0\nstep2 2\nstep3 3\nstep4 5\n"
-                        "step5 6\nstep6 8\nstep7 10\nstep8 11\nstep9 13\nstep10 14\nstep11 16\nstep12 17\nscale None\n");
+                        "step5 6\nstep6 8\nstep7 10\nstep8 11\nstep9 13\nstep10 14\nstep11 16\nstep12 17\nmpe 0\nscale None\n");
 
     Instance r;
     if (!r.ok()) return;
@@ -569,6 +575,305 @@ void testState() {
     CHECK(!r.state->load(r.plugin, &badStream));
 }
 
+// --- MPE output ------------------------------------------------------------------------------
+
+// What an MPE synth makes of MIDI 1.0: bend ranges from RPN 0 and 6, and the notes sounding.
+struct Receiver {
+    struct Note { int channel, key, velocity; };
+    double range[16], bend[16] = {};
+    int rpnMsb[16], rpnLsb[16], members = -1, setups = 0, pressure[16] = {}, timbre[16] = {};
+    std::vector<Note> notes;
+    std::vector<Output::Event> master;   // what channel 1 got, but for RPNs
+    bool clean = true;                   // MIDI 1.0 only, no Note Off without its note
+
+    Receiver() {
+        for (int c = 0; c < 16; ++c) range[c] = 2, rpnMsb[c] = rpnLsb[c] = 127;
+    }
+    void take(const std::vector<Output::Event>& events) {
+        for (const auto& e : events) {
+            if (e.type == CLAP_EVENT_PARAM_VALUE) continue;
+            if (e.type != CLAP_EVENT_MIDI) { clean = false; continue; }
+            const int s = e.bytes[0] >> 4, c = e.bytes[0] & 15, d1 = e.bytes[1], d2 = e.bytes[2];
+            if (s == 0x9 && d2 > 0) notes.push_back({c, d1, d2});
+            else if (s == 0x8 || s == 0x9) {
+                bool found = false;
+                for (size_t i = 0; i < notes.size(); ++i)
+                    if (notes[i].channel == c && notes[i].key == d1) {
+                        notes.erase(notes.begin() + long(i));
+                        found = true;
+                        break;
+                    }
+                clean = clean && found;
+            } else if (s == 0xE) bend[c] = ((d2 << 7 | d1) - 8192) / 8192.0;
+            else if (s == 0xD) pressure[c] = d1;
+            else if (s == 0xB && d1 == 74) timbre[c] = d2;
+            if (s == 0xB && d1 == 101) rpnMsb[c] = d2;
+            else if (s == 0xB && d1 == 100) rpnLsb[c] = d2;
+            else if (s == 0xB && d1 == 6 && rpnMsb[c] == 0 && rpnLsb[c] == 0) range[c] = d2;
+            else if (s == 0xB && d1 == 6 && rpnMsb[c] == 0 && rpnLsb[c] == 6) {
+                members = d2;
+                if (d2 > 0) ++setups;
+                for (int k = 0; k < 16; ++k) range[k] = k == 0 || d2 == 0 ? 2 : 48;
+            } else if (c == 0 && !(s == 0xB && d1 == 38)) master.push_back(e);
+        }
+    }
+    double pitch(size_t i) const {
+        const Note& n = notes[i];
+        return n.key + bend[n.channel] * range[n.channel];
+    }
+    bool hears(size_t i, double wanted) const { return i < notes.size() && std::fabs(pitch(i) - wanted) < 0.0035; }
+};
+
+void setMpe19(Input& in) {
+    set19(in);
+    in.param(0, kMpe, 1);
+}
+constexpr double kC5 = 69 + 60.0 / 19;   // C5's step
+
+void testMpeFromEveryDialect() {
+    Instance r(&kMidi1Host);
+    if (!r.ok()) return;
+    Receiver synth;
+    Input in;
+    setMpe19(in);
+    in.midi1(1, 0x90, 72, 100);
+    in.midi2(2, 0x40904500, 0x8000'0000);                              // A4, the origin
+    in.midi2(3, 0x40904903, 0x8000'0000u + (73u * 512 + 128));         // C#5 and a quarter semitone
+    in.note(CLAP_EVENT_NOTE_ON, 4, 7, 0, 74);                          // D5
+    synth.take(r.process(in));
+    CHECK(synth.clean && synth.notes.size() == 4 && synth.members == 15);
+    CHECK(synth.hears(0, kC5) && synth.hears(1, 69));
+    CHECK(synth.hears(2, 69 + 12 * 6 / 19.0 + 0.25) && synth.hears(3, 69 + 12 * 8 / 19.0));
+    CHECK(synth.notes.size() == 4 && synth.notes[0].velocity == 100);
+    for (size_t i = 0; i < synth.notes.size(); ++i) {
+        CHECK(synth.notes[i].channel >= 1);
+        for (size_t j = 0; j < i; ++j) CHECK(synth.notes[i].channel != synth.notes[j].channel);
+    }
+    Input off;
+    off.midi1(0, 0x80, 72, 0);
+    off.midi2(1, 0x40804500, 0);
+    off.midi1(2, 0x90, 73, 0);   // a Note On of velocity 0
+    off.note(CLAP_EVENT_NOTE_OFF, 3, 7, -1, -1);
+    synth.take(r.process(off));
+    CHECK(synth.clean && synth.notes.empty());
+}
+
+void testMpeKeyboardMessages() {
+    Instance r;
+    if (!r.ok()) return;
+    Receiver synth;
+    Input in;
+    setMpe19(in);
+    in.midi1(1, 0x92, 72, 100);      // played on channel 3
+    synth.take(r.process(in));
+    synth.master.clear();
+    Input more;
+    more.midi1(0, 0xE2, 0, 96);      // its wheel, pedal and pressure go to the master channel
+    more.midi1(1, 0xB2, 64, 127);
+    more.midi1(2, 0xD2, 50, 0);
+    more.midi1(3, 0xC2, 5, 0);
+    more.midi1(4, 0xF8, 0, 0);       // clock passes
+    const auto out = r.process(more);
+    CHECK(out.size() == 5);
+    if (out.size() == 5) {
+        CHECK(isMidi1(out[0], 0, 0xE0, 0, 96) && isMidi1(out[1], 1, 0xB0, 64, 127));
+        CHECK(isMidi1(out[2], 2, 0xD0, 50, 0) && isMidi1(out[3], 3, 0xC0, 5, 0));
+        CHECK(out[4].bytes[0] == 0xF8);
+    }
+    // The keyboard's bend range is the master channel's; another zone's setup is dropped.
+    Input rpn;
+    rpn.midi1(0, 0xB2, 101, 0); rpn.midi1(0, 0xB2, 100, 0); rpn.midi1(0, 0xB2, 6, 12);
+    rpn.midi1(1, 0xB0, 101, 0); rpn.midi1(1, 0xB0, 100, 6); rpn.midi1(1, 0xB0, 6, 5);
+    synth.take(r.process(rpn));
+    CHECK(synth.range[0] == 12 && synth.range[3] == 48 && synth.members == 15);
+    CHECK(synth.hears(0, kC5));
+    // MIDI 2.0's wheel and controllers arrive as MIDI 1.0.
+    Input two;
+    two.midi2(0, 0x40E20000, 0xC000'0000);
+    two.midi2(1, 0x40B20B00, 0xFFFF'FFFF);
+    const auto out2 = r.process(two);
+    CHECK(out2.size() == 2 && isMidi1(out2[0], 0, 0xE0, 0, 96) && isMidi1(out2[1], 1, 0xB0, 11, 127));
+    // All Notes Off ends the note itself, then goes on.
+    Input end;
+    end.midi1(0, 0xB2, 123, 0);
+    synth.take(r.process(end));
+    CHECK(synth.clean && synth.notes.empty() && synth.master.back().bytes[1] == 123);
+}
+
+void testMpeExpression() {
+    Instance r;
+    if (!r.ok()) return;
+    Receiver synth;
+    Input in;
+    setMpe19(in);
+    in.midi1(1, 0x90, 72, 100);
+    in.midi2(2, 0x40904500, 0x8000'0000);
+    in.note(CLAP_EVENT_NOTE_ON, 3, 7, 0, 60);
+    in.midi1(4, 0xA0, 72, 90);                                    // the first note's pressure
+    in.midi2(5, 0x40604500, 0xC000'0000);                         // the second's bend: half of ±2, up
+    in.midi2(6, 0x40004500 + 74, 0xFFFF'FFFF);                    // and timbre
+    in.expression(7, CLAP_NOTE_EXPRESSION_TUNING, 7, 0, 60, -0.5);
+    in.expression(8, CLAP_NOTE_EXPRESSION_PRESSURE, 7, -1, -1, 1.0);
+    in.expression(9, CLAP_NOTE_EXPRESSION_VOLUME, 7, 0, 60, 1.0);   // no place in MPE
+    synth.take(r.process(in));
+    CHECK(synth.clean && synth.notes.size() == 3);
+    if (synth.notes.size() != 3) return;
+    const int a = synth.notes[0].channel, b = synth.notes[1].channel, c = synth.notes[2].channel;
+    CHECK(synth.hears(0, kC5) && synth.hears(1, 70) && synth.hears(2, 57 + 60 / 19.0 - 0.5));
+    CHECK(synth.pressure[a] == 90 && synth.pressure[b] == 0 && synth.pressure[c] == 127);
+    CHECK(synth.timbre[a] == 0 && synth.timbre[b] == 127);
+    // Pitch 7.25: an absolute pitch, which moves with its key (C5 told to sound at C#5).
+    Input glide;
+    glide.midi2(0, 0x40004800 + 3, 73u << 25);
+    synth.take(r.process(glide));
+    CHECK(synth.hears(0, kC5 + 1));
+}
+
+// One block's audio at the tests' 512 frames and 48 kHz is 10.7 ms.
+void silence(Instance& r, int blocks) {
+    Input none;
+    for (int i = 0; i < blocks; ++i) CHECK(r.process(none).empty());
+}
+
+void testMpeSetup() {
+    Instance r;
+    if (!r.ok()) return;
+    Receiver synth;
+    auto play = [&](uint8_t key, bool on) {
+        Input in;
+        in.midi1(0, on ? 0x90 : 0x80, key, 100);
+        synth.take(r.process(in));
+    };
+    Input on;
+    setMpe19(on);
+    synth.take(r.process(on));
+    CHECK(synth.setups == 0);
+    play(72, true);
+    CHECK(synth.setups == 1);
+    play(72, false);
+    play(72, true);                 // at once: not again
+    CHECK(synth.setups == 1);
+    silence(r, 100);
+    play(74, true);                 // a second on, but a note is held
+    CHECK(synth.setups == 1);
+    play(72, false);
+    play(74, false);
+    synth = Receiver{};             // a new synth, which knows nothing of the zone
+    play(72, true);
+    CHECK(synth.setups == 1 && synth.hears(0, kC5));
+    play(72, false);
+    silence(r, 100);
+    Input pedal;
+    pedal.midi1(0, 0xB0, 64, 127);
+    synth.take(r.process(pedal));
+    play(72, true);                 // the pedal may be holding notes
+    CHECK(synth.setups == 1);
+    play(72, false);
+    r.plugin->reset(r.plugin);
+    play(72, true);
+    CHECK(synth.setups == 2);
+}
+
+void testMpePolyphony() {
+    Instance r;
+    if (!r.ok()) return;
+    Receiver synth;
+    Input in;
+    setMpe19(in);
+    for (uint8_t k = 0; k < 16; ++k) in.midi1(k, 0x90, uint8_t(60 + k), 100);
+    synth.take(r.process(in));
+    CHECK(synth.clean && synth.notes.size() == 15 && synth.hears(0, 57 + 12 * 6 / 19.0));   // C4's is gone
+    Input off;
+    for (uint8_t k = 0; k < 16; ++k) off.midi1(k, 0x80, uint8_t(60 + k), 0);
+    synth.take(r.process(off));
+    CHECK(synth.clean && synth.notes.empty());
+
+    // 5-EDO: keys sharing a step both sound. The same key struck again ends its first note.
+    Input five;
+    five.param(0, kEdo, 5);
+    for (clap_id d = 0; d < 12; ++d) five.param(0, kStep0 + d, 0);
+    five.midi1(1, 0x90, 69, 100);
+    five.midi1(2, 0x90, 70, 100);
+    five.midi1(3, 0x90, 70, 100);
+    synth.take(r.process(five));
+    CHECK(synth.clean && synth.notes.size() == 2 && synth.hears(0, 69) && synth.hears(1, 69));
+}
+
+void testMpeSwitchedWithKeysHeld() {
+    for (bool clapNotes : {false, true}) {
+        Instance r(&kMidi1Host);
+        if (!r.ok()) return;
+        auto play = [&](Input& in, uint32_t t, int16_t key, bool on) {
+            if (clapNotes) in.note(on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF, t, key, 0, key);
+            else in.midi1(t, on ? 0x90 : 0x80, uint8_t(key), 100);
+        };
+        Input in;
+        set19(in);
+        play(in, 1, 72, true);                        // without MPE: rounded, on channel 1
+        const auto first = r.process(in);
+        CHECK(!first.empty() && (clapNotes ? isNote(first[0], CLAP_EVENT_NOTE_ON, 1, 72, 0, 72)
+                                           : isMidi1(first[0], 1, 0x90, 72, 100)));
+        Input on;
+        on.param(0, kMpe, 1);
+        play(on, 1, 74, true);
+        play(on, 2, 72, false);                       // ends as it began
+        const auto second = r.process(on);
+        CHECK(!second.empty() && (clapNotes ? isNote(second.back(), CLAP_EVENT_NOTE_OFF, 2, 72, 0, 72)
+                                            : isMidi1(second.back(), 2, 0x80, 72, 100)));
+        Receiver synth;
+        synth.take({second.begin(), second.end() - 1});
+        CHECK(synth.clean && synth.hears(0, 69 + 12 * 8 / 19.0));
+
+        Input off;
+        off.param(0, kMpe, 0);
+        synth.take(r.process(off));
+        CHECK(synth.notes.size() == 1 && synth.members == 15);   // held: the zone stays
+        Input release;
+        play(release, 0, 74, false);
+        synth.take(r.process(release));
+        CHECK(synth.clean && synth.notes.empty());
+        Input none;
+        synth.take(r.process(none));                  // then it's taken down, once
+        CHECK(synth.members == 0 && synth.range[5] == 2 && synth.bend[5] == 0);
+        CHECK(synth.bend[1] == 0);
+        CHECK(r.process(none).empty());
+    }
+}
+
+struct Buffer {
+    std::string bytes;
+    size_t pos = 0;
+    static int64_t write(const clap_ostream_t* s, const void* data, uint64_t size) {
+        static_cast<Buffer*>(s->ctx)->bytes.append(static_cast<const char*>(data), size);
+        return int64_t(size);
+    }
+    static int64_t read(const clap_istream_t* s, void* data, uint64_t size) {
+        auto* self = static_cast<Buffer*>(s->ctx);
+        const size_t n = std::min<size_t>(size, self->bytes.size() - self->pos);
+        std::memcpy(data, self->bytes.data() + self->pos, n);
+        self->pos += n;
+        return int64_t(n);
+    }
+};
+
+void testMpeState() {
+    Instance r;
+    if (!r.ok()) return;
+    Input in;
+    in.param(0, kMpe, 1);
+    r.process(in);
+    Buffer saved;
+    const clap_ostream_t out = {&saved, Buffer::write};
+    CHECK(r.state->save(r.plugin, &out) && saved.bytes.find("\nmpe 1\n") != std::string::npos);
+    Instance other;
+    const clap_istream_t back = {&saved, Buffer::read};
+    CHECK(other.state->load(other.plugin, &back) && other.value(kMpe) == 1);
+    Buffer old;   // saved before there was MPE output: off
+    old.bytes = "EDOSpread12 1\nedo 19\n";
+    const clap_istream_t before = {&old, Buffer::read};
+    CHECK(other.state->load(other.plugin, &before) && other.value(kMpe) == 0 && other.value(kEdo) == 19);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -590,6 +895,13 @@ int main(int argc, char** argv) {
     testMidi1PromotedInWrapper();
     testHeldNoteAcrossBlocks();
     testClapNotes();
+    testMpeFromEveryDialect();
+    testMpeKeyboardMessages();
+    testMpeExpression();
+    testMpeSetup();
+    testMpePolyphony();
+    testMpeSwitchedWithKeysHeld();
+    testMpeState();
     testState();
     gEntry->deinit();
     if (failures != 0) {

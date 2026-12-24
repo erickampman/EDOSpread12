@@ -5,7 +5,8 @@
 // Built as "EDOSpread12 Preview.app" (target preview-editor). Usage:
 //   "build/EDOSpread12 Preview.app/Contents/MacOS/EDOSpread12 Preview" /path/to/EDOSpread12.clap [id=value ...]
 //   e.g. … build/EDOSpread12.clap 0=19   (EDO 19; the steps stay as they are)
-// Parameter ids are src/plugin.cpp's: 0 EDO, 1 Origin, 2 Fill, 3 … 14 the steps from the origin.
+// Parameter ids are src/plugin.cpp's: 0 EDO, 1 Origin, 2 Fill, 3 … 14 the steps from the origin,
+// 15 MPE output.
 // "scale=Lydian dominant" picks a Scale menu entry by name (SpreadCore.h, kScales), through the state.
 
 #import <Cocoa/Cocoa.h>

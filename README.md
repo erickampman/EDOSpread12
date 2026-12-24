@@ -50,11 +50,13 @@ tempers out the meantone, augmented and diminished commas. The **?** at the top 
 | Origin | C … B: the key that's step 0 | A |
 | Fill | Floor, Nearest | Nearest |
 | Step A … Step G# | 0 … N: each key's step, named for its key from the origin | the 12-EDO steps |
+| MPE output | Off, On: each note on a channel of its own, bent to its step | Off |
 
 The defaults leave every note where it was. Turning EDO or choosing a Fill in the editor refills all
 12 keys; a host automating EDO only clamps the steps to the new range, so it never undoes your
 edits. Notes moved out of MIDI's 0–127 range are dropped. Everything that isn't a note (CCs,
-channel pitch bend, program change, SysEx, clock) passes through unchanged.
+channel pitch bend, program change, SysEx, clock) passes through unchanged, but that MPE output moves
+a channel's messages to MPE's master channel.
 
 ## What makes it different
 
@@ -66,6 +68,10 @@ channel pitch bend, program change, SysEx, clock) passes through unchanged.
 - **The CLAP note dialect too.** Hosts such as Bitwig send plugins CLAP notes. There EDOSpread12 sends
   the nearest key plus a tuning expression with the rest, so a synth that honours tuning expressions
   hears the step.
+- **MPE output,** an option, for hosts that carry only MIDI 1.0, such as REAPER: each note goes out on
+  its own channel (2 to 16, 15 notes at once), bent to its step within 0.3 cents. Turn on MPE in the
+  synth too, with a per-note bend range of 48 semitones. Play it from a keyboard with its own MPE
+  off (KeyboardEDO's too): with both on, the pitch wheel bends much too far.
 - **No stuck notes.** Each sounding note remembers where it went, so changing the map while notes
   are held moves only new notes. Two keys landing on one step end cleanly.
 
@@ -76,8 +82,8 @@ channel pitch bend, program change, SysEx, clock) passes through unchanged.
 | [StageHand](https://github.com/erickampman/StageHand) | MIDI 2.0 | Yes (Pitch 7.9) |
 | Bitwig | CLAP notes | Yes, to a synth that honours tuning expressions |
 | Logic Pro (the AUv2, in a MIDI FX slot) | MIDI 2.0 | Yes (Pitch 7.9) |
-| REAPER (Linux and macOS) | MIDI 1.0 | Rounded to semitones: REAPER passes notes between plugins as MIDI 1.0, dropping CLAP tuning expressions |
-| Other hosts that take no MIDI 2.0 and send MIDI 1.0 | MIDI 1.0 | Rounded to semitones |
+| REAPER (Linux and macOS) | MIDI 1.0 | Yes with **MPE output** on, to a synth with MPE. Otherwise rounded to semitones: REAPER passes notes between plugins as MIDI 1.0, dropping CLAP tuning expressions |
+| Other hosts that take no MIDI 2.0 and send MIDI 1.0 | MIDI 1.0 | As in REAPER |
 
 In REAPER, use the CLAP: REAPER doesn't pass on an AU MIDI effect's output, so the AUv2 plays
 nothing into the synth after it. The AUv2 is for Logic's MIDI FX slot.

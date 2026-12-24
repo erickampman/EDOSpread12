@@ -7,6 +7,9 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
 
 ### Added
 
+- **MPE output** (off at first): each note goes out on a channel of its own, bent to its exact step, up
+  to 15 at once, so the steps are heard where only MIDI 1.0 reaches the synth, as in REAPER. The
+  synth's MPE needs to be on too, with a bend range of 48.
 - The editor's header shows the version; a build off a release's tag adds its commit.
 
 ## [0.9.3] - 2026-12-19

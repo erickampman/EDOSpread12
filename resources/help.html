@@ -295,8 +295,8 @@ Started</a> · <a href="#window">The Window</a></p>
 href="#piano">The Piano</a> · <a href="#readout">The Read-out</a></p>
 <p><strong>The controls —</strong> <a href="#edo">EDO</a> · <a
 href="#origin">Origin</a> · <a href="#fill">Fill</a> · <a
-href="#fill-all">Fill All Keys</a> · <a href="#scale">Scale</a> · <a
-href="#this-edo">This EDO</a></p>
+href="#fill-all">Fill All Keys</a> · <a href="#mpe">MPE Output</a> · <a
+href="#scale">Scale</a> · <a href="#this-edo">This EDO</a></p>
 <p><strong>Playing —</strong> <a href="#hosts">Hosts and Microtones</a>
 · <a href="#midi">Held Notes and MIDI</a> · <a href="#tips">Tips</a> ·
 <a href="#troubleshooting">Troubleshooting</a></p>
@@ -328,9 +328,10 @@ was: EDOSpread12 does nothing until you change it.</p>
 <ol type="1">
 <li><strong>Put EDOSpread12 in front of a synth</strong>: in Bitwig, a
 note FX before the instrument; in REAPER, before the instrument in the
-track's FX chain; in Logic Pro, a <strong>MIDI FX</strong> slot on the
-instrument's channel (the AUv2); in StageHand, the row's <strong>MIDI
-FX</strong> menu.</li>
+track's FX chain (turn on <a href="#mpe">MPE output</a> there, and MPE
+in the synth, or the steps are rounded to semitones); in Logic Pro, a
+<strong>MIDI FX</strong> slot on the instrument's channel (the AUv2); in
+StageHand, the row's <strong>MIDI FX</strong> menu.</li>
 <li><strong>Turn EDO</strong> in the Tuning panel, say to 19. All 12
 keys are refilled with the <strong>Fill</strong> choice (Nearest), so
 the keyboard plays the 19-EDO steps nearest the notes you know.</li>
@@ -361,7 +362,9 @@ origin.</li>
 <li><strong>Tuning</strong>, on the right: <a href="#edo">EDO</a>, with
 <a href="#origin">Origin</a> and <a href="#fill">Fill</a> side by side
 below it, then <a href="#fill-all">Fill all keys</a>.</li>
-<li><strong>View</strong>, below it: the <a href="#scale">Scale</a>
+<li><strong>MPE output</strong>, below it: <a href="#mpe">Off or
+On</a>.</li>
+<li><strong>View</strong>, below that: the <a href="#scale">Scale</a>
 menu.</li>
 <li><strong>This EDO</strong>, at the bottom: <a href="#this-edo">what
 the EDO does with the diatonic scale</a>.</li>
@@ -513,6 +516,47 @@ decides where the circle's arcs break.</p>
 <p>Refills all 12 keys with the current Fill, over any hand edits. Use
 it to start again.</p>
 </section>
+<section id="mpe" class="callout callout-note card">
+<h2>MPE Output</h2>
+<p><strong>Off</strong> (default) or <strong>On</strong>. MPE is how
+MIDI 1.0 plays microtones: each note goes out on a channel of its own,
+bent to its exact step. Turn it on where only MIDI 1.0 reaches the
+synth, <strong>as in REAPER</strong>. StageHand, Bitwig and Logic Pro
+keep the exact pitch without it: leave it off there.</p>
+<p><strong>To use it:</strong></p>
+<ul>
+<li><strong>Turn on MPE in the synth too</strong>, as a <strong>lower
+zone</strong> with a per-note (member) bend range of <strong>48
+semitones</strong>, the usual setting. EDOSpread12 sends both, but some
+synths, Unlikelyware's among them, need their MPE switch turned on by
+hand.</li>
+<li><strong>Let every channel through</strong> to the synth: notes go
+out on channels 2 to 16, whatever channel you play on.</li>
+</ul>
+<p><strong>With it on:</strong></p>
+<ul>
+<li><strong>Up to 15 notes sound at once.</strong> A 16th ends the
+oldest.</li>
+<li><strong>Two keys on one step</strong> both sound, each on its own
+channel.</li>
+<li><strong>The pitch wheel, pedal and other controllers</strong> go to
+channel 1, MPE's master channel, for every note. A synth with its MPE
+off may play in tune but ignore them.</li>
+<li><strong>One note's own pressure, bend and timbre</strong> go with
+that note. Other CLAP note expressions (volume, pan, vibrato,
+expression) are dropped.</li>
+<li><strong>Play it from an ordinary keyboard.</strong> An MPE
+controller's own per-note bends aren't read as such: they'd move every
+note, and its pitch wheel may bend much too far.</li>
+<li><strong>From KeyboardEDO, leave its MPE off</strong> and set it to
+12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes are in
+tune, but KeyboardEDO's Bend wheel bends about 24 times too far.</li>
+</ul>
+<p><strong>After you change the synth</strong>, or its MPE switch, the
+next note played with no others held (and the pedal up) puts the pitches
+right. <strong>Switching MPE output with keys held</strong> changes only
+the notes you play next.</p>
+</section>
 <section id="scale" class="callout callout-note card">
 <h2>Scale</h2>
 <p>Lights a scale on the map, starting from the <a
@@ -638,9 +682,16 @@ hear.</p>
 <td>The exact step (Pitch 7.9)</td>
 </tr>
 <tr>
-<td>A host that takes no MIDI 2.0 and sends MIDI 1.0</td>
+<td>REAPER (Linux and macOS)</td>
 <td>MIDI 1.0</td>
-<td>The nearest semitone</td>
+<td>The exact step with <a href="#mpe">MPE output</a> on, from a synth
+with MPE; otherwise the nearest semitone, since REAPER passes notes
+between plugins as MIDI 1.0</td>
+</tr>
+<tr>
+<td>Any other host that takes no MIDI 2.0 and sends MIDI 1.0</td>
+<td>MIDI 1.0</td>
+<td>The same as in REAPER</td>
 </tr>
 </tbody>
 </table>
@@ -667,13 +718,16 @@ the notes you play next. Each sounding note remembers where it went, so
 its Note Off, pressure and per-note messages follow it, and no note gets
 stuck.</li>
 <li><strong>Two keys on one step</strong> are two notes on one key: the
-second one ends the first.</li>
+second one ends the first (with <a href="#mpe">MPE output</a> on, both
+sound).</li>
 <li><strong>A note that arrives with its own pitch</strong> (MIDI 2.0's
 Pitch 7.9) keeps its offset from its key.</li>
 <li><strong>Notes moved below 0 or above 127</strong> (MIDI's range) are
 dropped, with everything that belongs to them.</li>
 <li><strong>Everything that isn't a note</strong> passes through
-unchanged: CCs, channel pitch bend, program changes, SysEx, clock.</li>
+unchanged: CCs, channel pitch bend, program changes, SysEx, clock. With
+<a href="#mpe">MPE output</a> on, a channel's messages move to channel
+1.</li>
 </ul>
 </section>
 <section id="tips" class="callout callout-note card">
@@ -707,13 +761,21 @@ refills, so a sweep down and back up returns to your map.</li>
 <ul>
 <li><strong>It sounds like 12-EDO.</strong> The host sends MIDI 1.0 and
 takes no MIDI 2.0, or the synth ignores Pitch 7.9 and tuning
-expressions. See <a href="#hosts">Hosts and Microtones</a>.</li>
+expressions. Turn on <a href="#mpe">MPE output</a>, and MPE in the
+synth. See <a href="#hosts">Hosts and Microtones</a>.</li>
+<li><strong>With MPE output on, the notes are out of tune.</strong> The
+synth's MPE is off, or its bend range for each note isn't 48
+semitones.</li>
+<li><strong>With MPE output on, the pitch wheel bends much too
+far.</strong> What you're playing from sends MPE too. Turn its MPE off
+(KeyboardEDO's is under MIDI in its Settings).</li>
 <li><strong>My hand edits disappeared.</strong> Turning EDO or choosing
 a Fill in the editor refills all 12 keys.</li>
 <li><strong>Changing a key didn't change the note I'm holding.</strong>
 That's the design: only new notes take the new map.</li>
 <li><strong>Two keys play the same note, and one cuts the other
-off.</strong> They share a step. Move one.</li>
+off.</strong> They share a step. Move one, or turn on <a href="#mpe">MPE
+output</a>.</li>
 <li><strong>Some notes make no sound.</strong> They were moved outside
 MIDI's 0–127 range.</li>
 <li><strong>Scale changed nothing I hear.</strong> It's a view only: it

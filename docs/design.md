@@ -78,6 +78,7 @@ rule.
     origin, `Step 1` is "Step A", `Step 4` "Step C"); changing Origin asks the host to rescan the
     parameter info (`CLAP_PARAM_RESCAN_INFO`, allowed while active). Indexed from the origin, not from C, so
     changing Origin moves the whole pattern, not each key's step (decided 2026-10-29).
+  - 15 `MPE output` (2026-12-24): Off | On, default Off. "MPE output", below.
   - Default state: 12-EDO, A origin, Nearest, so every key plays its own pitch: EDOSpread12 does
     nothing until you change it. (A MIDI 2.0 note does come out with a Pitch 7.9 attribute equal to its
     own key: uw-core's `transposeNote79` always writes one, as in Retune at Steps 0. Same pitch.)
@@ -116,6 +117,37 @@ rule.
   key's Note Off, latched to a note that's already gone, is dropped.
 - **Everything else** (CCs, channel pitch bend, program change, SysEx, clock) passes through
   unchanged, at its sample offset.
+
+## MPE output
+
+An option (2026-12-24, `src/MpeSpread.h`), off by default, for hosts and synths that take only
+MIDI 1.0, where every step is otherwise rounded to a semitone: REAPER first of all.
+
+- **uw-core's `MpeEncoder`,** as KeyboardEDO's MPE: a lower zone, master channel 1, members 2-16, the
+  nearest key bent at ±48 semitones (0.6-cent steps), 15 notes. All CLAP_EVENT_MIDI, whatever dialect
+  the notes came in, so it works the same in every host.
+- **The zone's setup** goes out before the first note, and again on a note into a silent zone, at most
+  once a second: a synth put after it later, or whose own MPE switch resets it, has missed it (found
+  with KeyboardEDO in Bitwig on Linux). Not while the pedal is down, as notes may be ringing. Time is
+  counted in processed frames.
+- **Notes** are found by input channel + key, or CLAP note id. Two keys on one step both sound.
+- **Channel messages go to the master channel,** whatever channel they came in on, as the notes are no
+  longer on it. RPN 0 sets the master's bend range; RPN 6 (another zone's setup) is dropped.
+- **Per-note messages** go to the note's channel: pressure, per-note bend (MIDI 2.0's range, RPN 0/7,
+  ±2 by default), Pitch 7.25, CC 74, and CLAP's tuning, pressure and brightness. The rest have no
+  place in MPE and are dropped.
+- **An MPE controller as input isn't supported:** its member channels' bends would all go to the
+  master. Telling one from a keyboard on channel 3 needs its MCM, which a host may not pass on.
+- **Known bug: MPE in, as from KeyboardEDO with its MPE on** (found 2026-12-24, not fixed). The notes
+  are right (within 0.25 cents at 31-EDO), since only their keys count. But RPN 0 from any channel
+  sets the master's bend range, so the ±48 the sender's setup gives its member channels lands there,
+  and its wheel bends 24 times too far: 75 cents measured where 3 were meant. The fix: once an MCM has
+  come in, keep the master's range to RPN 0 on its own channel, and give a member channel's bend,
+  pressure and CC 74 to that channel's note. That would take in MPE controllers too, where the host
+  passes their MCM on.
+- **Switched with keys held,** each note ends the way it began (`Plugin::direct`). Switched off, the
+  zone is taken down after its last note: RPN 6 with no members, bends centred and ranges back to ±2,
+  so a keyboard on channels 2-16 bends as before.
 
 ## Editor
 
@@ -167,6 +199,7 @@ Laid out top to bottom (2026-10-29):
   parameter (nothing to automate), but it's kept in the state by name (a `scale <name>` line, so a
   change to the menu moves no saved choice; a state without one, or with a name not in the menu, is
   None), and the editor marks the state dirty when it changes.
+- **MPE output** (2026-12-24), a group below Tuning with one menu, Off or On.
 - **Tuning's layout** (2026-11-04): Origin and Fill side by side, Fill all keys below them, and the
   EDO knob above in what's left, laid out by hand rather than by GroupBox's equal rows, so the knob
   keeps its size with This EDO below.

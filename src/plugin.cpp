@@ -1,6 +1,6 @@
 // src/plugin.cpp — EDOSpread12: the CLAP plugin around SpreadCore. A note effect with one note
-// input and one note output port and 15 parameters (EDO, Origin, Fill, and a step for each of the
-// 12 keys from the origin). Hand-written CLAP entry point, as Retune's, so the ports can speak
+// input and one note output port and 16 parameters (EDO, Origin, Fill, a step for each of the 12
+// keys from the origin, and MPE output). Hand-written CLAP entry point, as Retune's, so the ports can speak
 // MIDI 2.0.
 //
 // The ports advertise CLAP | MIDI | MIDI2 and prefer MIDI2 (docs/design.md: MIDI 2.0 is the base
@@ -10,6 +10,10 @@
 // CLAP_EVENT_MIDI2, since MIDI 1.0 can't carry it (docs/design.md, "Behaviour"). That needs a host
 // that takes MIDI 2.0: where the host's note dialects don't include MIDI2, MIDI 1.0 is rounded to
 // the nearest key instead, as in Retune.
+//
+// With MPE output on, every note, whatever its dialect, leaves as MPE in CLAP_EVENT_MIDI instead
+// (MpeSpread.h; docs/design.md, "MPE output"): microtones where only MIDI 1.0 goes, as in REAPER.
+// A note ends the way it began, so switching it with keys held leaves none stuck.
 //
 // Inside clap-wrapper (the AUv2) the ports prefer MIDI 2.0 too, and MIDI 1.0 is promoted: the
 // wrapper is erickampman/clap-wrapper's unlikelyware branch, whose AUv2 asks the host for
@@ -28,12 +32,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bitset>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
 
+#include "MpeSpread.h"
 #include "SpreadCore.h"
 #include "plugin_gui.h"
 #include "uw/clap/ClapNoteRemap.h"
@@ -52,7 +58,7 @@ namespace es  = edospread12;
 // Parameters (appended, never inserted: the ids are the indices)
 // ---------------------------------------------------------------------------------------------
 
-enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3 };
+enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = kStep0 + es::kKeys };
 
 struct ParamSpec {
     const char* name;     // the step parameters' names come from the origin (stepName)
@@ -77,12 +83,19 @@ constexpr ParamSpec kParams[] = {
     {"Step 10", "step10", 0, es::kMaxEdo, 9},
     {"Step 11", "step11", 0, es::kMaxEdo, 10},
     {"Step 12", "step12", 0, es::kMaxEdo, 11},
+    {"MPE output", "mpe", 0, 1, 0},
 };
 constexpr uint32_t kParamCount = sizeof(kParams) / sizeof(kParams[0]);
-static_assert(kParamCount == kStep0 + es::kKeys);
+static_assert(kParamCount == kMpe + 1);
 
 const char* const kNoteNames[es::kKeys] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 const char* const kFillNames[]          = {"Floor", "Nearest"};
+const char* const kMpeNames[]           = {"Off", "On"};
+
+// A menu parameter's names, one per value from 0; null for a number.
+const char* const* namesOf(uint32_t id) {
+    return id == kOrigin ? kNoteNames : id == kFill ? kFillNames : id == kMpe ? kMpeNames : nullptr;
+}
 
 double clampParam(uint32_t index, double value) {
     return std::clamp(std::round(value), kParams[index].min, kParams[index].max);
@@ -140,6 +153,12 @@ struct Plugin {
 
     es::SpreadCore    core;        // MIDI 1.0 and 2.0; audio thread while active, main thread otherwise
     uw::ClapNoteRemap clapNotes;   // CLAP note events; likewise
+    es::MpeSpread     mpe;         // every dialect, with MPE output on; likewise
+    // Notes sent through `core` or `clapNotes`, by group and channel, then key: their ends and
+    // expression go the same way after MPE is switched on.
+    std::bitset<128>  direct[256];
+    double            sampleRate = 48000.0;
+    double            blockStart = 0;       // seconds of audio processed before this block
     std::string       scratch;
     bool              wrapped = false;   // hosted by clap-wrapper (AUv2, VST3)
 
@@ -169,6 +188,7 @@ void applyParams(Plugin* p) {
     int shifts[128];
     es::shifts(params, shifts);
     p->clapNotes.setShifts(shifts);
+    p->mpe.setShifts(shifts);
 }
 
 // Stores a value; a new origin renames the steps, so the host is asked to rescan their info.
@@ -266,12 +286,10 @@ bool push(const clap_output_events_t* out, const clap_event_header_t* h) {
     return out != nullptr && out->try_push != nullptr && out->try_push(out, h);
 }
 
-// Run one UMP through the core and push what comes out: MIDI 1.0 (MT 0x2) as CLAP_EVENT_MIDI,
-// MIDI 2.0 (MT 0x4, including a promoted MIDI 1.0 note) as CLAP_EVENT_MIDI2.
-void spreadAndPush(Plugin* p, const clap_event_header_t* in, uint16_t port, const uw::MidiMessage& m,
-                   const clap_output_events_t* out) {
-    uw::MidiMessage results[es::kMaxOut];
-    const std::size_t n = p->core.process(m, results);
+// Push UMP messages at `in`'s time: MIDI 1.0 (MT 0x2) as CLAP_EVENT_MIDI, MIDI 2.0 (MT 0x4,
+// including a promoted MIDI 1.0 note) as CLAP_EVENT_MIDI2.
+void pushMessages(const clap_event_header_t* in, uint16_t port, const uw::MidiMessage* results, std::size_t n,
+                  const clap_output_events_t* out) {
     for (std::size_t i = 0; i < n; ++i) {
         if (ump::messageType(results[i]) == ump::MessageType::Midi1ChannelVoice) {
             clap_event_midi_t ev{};
@@ -287,6 +305,162 @@ void spreadAndPush(Plugin* p, const clap_event_header_t* in, uint16_t port, cons
             push(out, &ev.header);
         }
     }
+}
+
+bool mpeOn(const Plugin* p) { return value(p, kMpe) != 0; }
+
+// Seconds from the start of processing to this event.
+double secondsAt(const Plugin* p, const clap_event_header_t* h) { return p->blockStart + h->time / p->sampleRate; }
+
+// Is this one of MIDI 2.0's or MIDI 1.0's messages for one note, other than its Note On?
+bool isForOneNote(const uw::MidiMessage& m) {
+    switch (ump::status(m)) {
+        case ump::Status::RegisteredPerNoteController:
+        case ump::Status::AssignablePerNoteController:
+        case ump::Status::PerNotePitchBend:
+        case ump::Status::PerNoteManagement:
+        case ump::Status::PolyPressure: return true;
+        default:                        return ump::isNoteOff(m);
+    }
+}
+
+// Run one UMP through MPE output or the core, and push what comes out.
+void spreadAndPush(Plugin* p, const clap_event_header_t* in, uint16_t port, const uw::MidiMessage& m,
+                   const clap_output_events_t* out) {
+    bool viaMpe = false;
+    if (ump::isChannelVoice(m)) {
+        const int         channel = ump::group(m) * 16 + ump::channel(m);
+        const int         key     = ump::noteNumber(m);
+        std::bitset<128>& direct  = p->direct[channel];
+        viaMpe = mpeOn(p);
+        if (ump::isNoteOn(m)) {
+            if (viaMpe && direct[size_t(key)]) {   // the same key, from before the switch: ended first
+                const uw::MidiMessage end = ump::messageType(m) == ump::MessageType::Midi2ChannelVoice
+                                                ? ump::midi2NoteOff(ump::group(m), ump::channel(m), uint8_t(key))
+                                                : ump::midi1NoteOff(ump::group(m), ump::channel(m), uint8_t(key));
+                uw::MidiMessage   results[es::kMaxOut];
+                pushMessages(in, port, results, p->core.process(end, results), out);
+            } else if (!viaMpe && p->mpe.owns(channel, key, -1)) {
+                uw::MidiMessage results[es::MpeSpread::kMaxOut];
+                pushMessages(in, port, results, p->mpe.noteOff(channel, key, -1, results), out);
+            }
+            direct[size_t(key)] = !viaMpe;
+        } else if (isForOneNote(m)) {
+            viaMpe = p->mpe.owns(channel, key, -1) || (viaMpe && !direct[size_t(key)]);
+            if (ump::isNoteOff(m)) direct[size_t(key)] = false;
+        } else if (ump::status(m) == ump::Status::ControlChange) {
+            const auto number = (m.words[0] >> 8) & 0x7F;
+            if (number == 120 || number >= 123) {   // ends the channel's notes, whichever way they went
+                if (viaMpe && direct.any()) {
+                    uw::MidiMessage results[es::kMaxOut];
+                    pushMessages(in, port, results, p->core.process(m, results), out);
+                } else if (!viaMpe && p->mpe.owns(channel, -1, -1)) {
+                    uw::MidiMessage results[es::MpeSpread::kMaxOut];
+                    pushMessages(in, port, results, p->mpe.noteOff(channel, -1, -1, results), out);
+                }
+                direct.reset();
+            }
+        }
+    }
+    if (viaMpe) {
+        uw::MidiMessage results[es::MpeSpread::kMaxOut];
+        pushMessages(in, port, results, p->mpe.process(secondsAt(p, in), m, results), out);
+    } else {
+        uw::MidiMessage results[es::kMaxOut];
+        pushMessages(in, port, results, p->core.process(m, results), out);
+    }
+}
+
+// The same for a CLAP note event. An address part of -1 means any.
+void spreadClapNote(Plugin* p, const clap_event_header_t* h, const clap_output_events_t* out) {
+    uw::MidiMessage results[es::MpeSpread::kMaxOut];
+    if (h->type == CLAP_EVENT_NOTE_EXPRESSION) {
+        const auto* ev = reinterpret_cast<const clap_event_note_expression_t*>(h);
+        if (p->mpe.owns(ev->channel, ev->key, ev->note_id)) {
+            const auto  v7 = uint8_t(std::lround(std::clamp(ev->value, 0.0, 1.0) * 127.0));
+            std::size_t n  = 0;   // MPE has no place for the others
+            if (ev->expression_id == CLAP_NOTE_EXPRESSION_TUNING)
+                n = p->mpe.tuning(ev->channel, ev->key, ev->note_id, ev->value, results);
+            else if (ev->expression_id == CLAP_NOTE_EXPRESSION_PRESSURE)
+                n = p->mpe.pressure(ev->channel, ev->key, ev->note_id, v7, results);
+            else if (ev->expression_id == CLAP_NOTE_EXPRESSION_BRIGHTNESS)
+                n = p->mpe.timbre(ev->channel, ev->key, ev->note_id, v7, results);
+            pushMessages(h, uint16_t(std::max<int>(ev->port_index, 0)), results, n, out);
+            if (ev->key >= 0 && ev->channel >= 0) return;   // that one note
+        }
+        if (!mpeOn(p)) {
+            p->clapNotes.process(h, out);
+            return;
+        }
+        for (int c = 0; c < 16; ++c)   // only to notes from before the switch
+            if ((ev->channel < 0 || ev->channel == c) &&
+                (ev->key < 0 ? p->direct[c].any() : ev->key < 128 && p->direct[c][size_t(ev->key)])) {
+                p->clapNotes.process(h, out);
+                return;
+            }
+        return;
+    }
+
+    const auto* ev   = reinterpret_cast<const clap_event_note_t*>(h);
+    const auto  port = uint16_t(std::max<int>(ev->port_index, 0));
+    if (h->type == CLAP_EVENT_NOTE_ON) {
+        if (ev->key < 0 || ev->key > 127 || ev->channel < 0 || ev->channel > 15) {   // no one note
+            if (!mpeOn(p)) p->clapNotes.process(h, out);
+            return;
+        }
+        std::bitset<128>& direct = p->direct[ev->channel];
+        if (!mpeOn(p)) {
+            pushMessages(h, port, results, p->mpe.noteOff(ev->channel, ev->key, -1, results), out);
+            direct[size_t(ev->key)] = true;
+            p->clapNotes.process(h, out);
+            return;
+        }
+        if (direct[size_t(ev->key)]) {
+            clap_event_note_t end = *ev;
+            end.header.type       = CLAP_EVENT_NOTE_OFF;
+            end.note_id           = -1;
+            p->clapNotes.process(&end.header, out);
+            direct[size_t(ev->key)] = false;
+        }
+        const auto velocity = uint16_t(std::lround(std::clamp(ev->velocity, 0.0, 1.0) * 65535.0));
+        pushMessages(h, port, results,
+                     p->mpe.noteOn(secondsAt(p, h), ev->channel, ev->key, ev->note_id, velocity, results), out);
+        return;
+    }
+
+    // An end: to MPE's notes, and to the others, unless it's for one note of MPE's, or MPE is on and
+    // none of the others match.
+    const bool one = ev->key >= 0 && ev->channel >= 0 && p->mpe.owns(ev->channel, ev->key, ev->note_id);
+    pushMessages(h, port, results, p->mpe.noteOff(ev->channel, ev->key, ev->note_id, results), out);
+    bool others = !mpeOn(p) && !one;
+    for (int c = 0; c < 16; ++c) {
+        if (ev->channel >= 0 && ev->channel != c) continue;
+        if (ev->key < 0) {
+            others |= p->direct[c].any();
+            if (ev->note_id < 0) p->direct[c].reset();
+        } else if (ev->key < 128) {
+            others |= p->direct[c][size_t(ev->key)];
+            p->direct[c][size_t(ev->key)] = false;
+        }
+    }
+    if (others) p->clapNotes.process(h, out);
+}
+
+// MPE was switched off and its last note has ended: the zone is taken down.
+void closeMpe(Plugin* p, const clap_output_events_t* out) {
+    if (mpeOn(p) || !p->mpe.open() || p->mpe.sounding()) return;
+    uw::MidiMessage           results[es::MpeSpread::kMaxOut];
+    const clap_event_header_t start{sizeof(start), 0, CLAP_CORE_EVENT_SPACE_ID, 0, 0};
+    pushMessages(&start, 0, results, p->mpe.close(results), out);
+}
+
+void resetNotes(Plugin* p) {
+    p->core.reset();
+    p->clapNotes.reset();
+    p->mpe.reset();
+    for (auto& keys : p->direct) keys.reset();
+    releaseAll(p);
+    publishHeld(p);
 }
 
 void handleEvent(Plugin* p, const clap_event_header_t* h, const clap_output_events_t* out) {
@@ -331,11 +505,11 @@ void handleEvent(Plugin* p, const clap_event_header_t* h, const clap_output_even
             } else {
                 hold(p, ev->key, h->type == CLAP_EVENT_NOTE_ON);
             }
-            p->clapNotes.process(h, out);
+            spreadClapNote(p, h, out);
             break;
         }
         case CLAP_EVENT_NOTE_EXPRESSION:
-            p->clapNotes.process(h, out);
+            spreadClapNote(p, h, out);
             break;
 
         case CLAP_EVENT_MIDI_SYSEX:
@@ -365,12 +539,10 @@ bool plug_init(const clap_plugin_t* plugin) {
 
 void plug_destroy(const clap_plugin_t* plugin) { delete self(plugin); }
 
-bool plug_activate(const clap_plugin_t* plugin, double, uint32_t, uint32_t) {
+bool plug_activate(const clap_plugin_t* plugin, double sampleRate, uint32_t, uint32_t) {
     Plugin* p = self(plugin);
-    p->core.reset();
-    p->clapNotes.reset();
-    releaseAll(p);
-    publishHeld(p);
+    if (sampleRate > 0) p->sampleRate = sampleRate;
+    resetNotes(p);
     applyParams(p);
     p->valuesChangedByState.store(false, std::memory_order_relaxed);
     return true;
@@ -380,23 +552,20 @@ void plug_deactivate(const clap_plugin_t*) {}
 bool plug_start_processing(const clap_plugin_t*) { return true; }
 void plug_stop_processing(const clap_plugin_t*) {}
 
-void plug_reset(const clap_plugin_t* plugin) {
-    self(plugin)->core.reset();
-    self(plugin)->clapNotes.reset();
-    releaseAll(self(plugin));
-    publishHeld(self(plugin));
-}
+void plug_reset(const clap_plugin_t* plugin) { resetNotes(self(plugin)); }
 
 clap_process_status plug_process(const clap_plugin_t* plugin, const clap_process_t* process) {
     Plugin* p = self(plugin);
     const bool fromGui = applyGuiEdits(p, process->out_events);
     if (p->valuesChangedByState.exchange(false, std::memory_order_acquire) || fromGui)
         applyParams(p);
+    closeMpe(p, process->out_events);
 
     const clap_input_events_t* in = process->in_events;
     const uint32_t count = in != nullptr ? in->size(in) : 0;
     for (uint32_t i = 0; i < count; ++i)
         handleEvent(p, in->get(in, i), process->out_events);
+    p->blockStart += process->frames_count / p->sampleRate;
     publishHeld(p);
     return CLAP_PROCESS_CONTINUE;
 }
@@ -447,11 +616,11 @@ bool params_get_info(const clap_plugin_t* plugin, uint32_t index, clap_param_inf
     std::memset(info, 0, sizeof(*info));
     info->id            = index;
     info->flags         = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_STEPPED;
-    if (index == kOrigin || index == kFill) info->flags |= CLAP_PARAM_IS_ENUM;
+    if (namesOf(index) != nullptr) info->flags |= CLAP_PARAM_IS_ENUM;
     info->min_value     = kParams[index].min;
     info->max_value     = kParams[index].max;
     info->default_value = kParams[index].def;
-    if (index >= kStep0) {
+    if (index >= kStep0 && index < kMpe) {
         stepName(self(plugin), index, info->name, sizeof(info->name));
         std::snprintf(info->module, sizeof(info->module), "Steps");
     } else {
@@ -469,18 +638,16 @@ bool params_get_value(const clap_plugin_t* plugin, clap_id id, double* out) {
 bool params_value_to_text(const clap_plugin_t*, clap_id id, double value, char* out, uint32_t size) {
     if (id >= kParamCount) return false;
     const int v = int(clampParam(id, value));
-    if (id == kOrigin)    std::snprintf(out, size, "%s", kNoteNames[v]);
-    else if (id == kFill) std::snprintf(out, size, "%s", kFillNames[v]);
-    else                  std::snprintf(out, size, "%d", v);
+    if (const char* const* names = namesOf(id)) std::snprintf(out, size, "%s", names[v]);
+    else                                        std::snprintf(out, size, "%d", v);
     return true;
 }
 
 bool params_text_to_value(const clap_plugin_t*, clap_id id, const char* text, double* out) {
     if (id >= kParamCount) return false;
-    // Origin and Fill take their names too ("A#", "nearest"), ignoring case.
-    if (id == kOrigin || id == kFill) {
-        const char* const* names = id == kOrigin ? kNoteNames : kFillNames;
-        const int          count = id == kOrigin ? es::kKeys : 2;
+    // Origin, Fill and MPE output take their names too ("A#", "nearest", "on"), ignoring case.
+    if (const char* const* names = namesOf(id)) {
+        const int count = int(kParams[id].max) + 1;
         for (int i = 0; i < count; ++i)
             if (strcasecmp(text, names[i]) == 0) {
                 *out = i;
@@ -546,6 +713,7 @@ bool state_load(const clap_plugin_t* plugin, const clap_istream_t* stream) {
     }
     if (text.rfind("EDOSpread12 ", 0) != 0) return false;   // empty, or not ours
     p->scale.store(0, std::memory_order_relaxed);            // a state saved before Scale has none
+    p->values[kMpe].store(0, std::memory_order_relaxed);     // nor before MPE output
 
     size_t pos = text.find('\n');
     while (pos != std::string::npos && pos + 1 < text.size()) {
@@ -683,7 +851,7 @@ bool es_param_info(const clap_plugin_t* plugin, uint32_t index, es_param_info_t*
     info->min    = kParams[index].min;
     info->max    = kParams[index].max;
     info->def    = kParams[index].def;
-    info->labels = index == kOrigin ? kNoteNames : index == kFill ? kFillNames : nullptr;
+    info->labels = namesOf(index);
     return true;
 }
 
