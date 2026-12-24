@@ -75,5 +75,5 @@
 - [ ] Map files: save and load tables; Scala `.kbm` import and export
 - [ ] AUv2 (`aumi`, `ESpr`/`nLKL`) via clap-wrapper, if wanted: Logic and MainStage, semitones only
 - [x] MPE output (a channel per note, bent to pitch): microtones where MIDI 2.0 can't go, as in REAPER (2026-12-24; docs/design.md, "MPE output"). Measured into PlainOldSynth's CLAP over MIDI 1.0 alone: 31-EDO within 0.2 cents, against up to 19 without it
-- [ ] MPE output by hand: REAPER on the Mac passes (2026-12-24). Left: Linux
-- [ ] MPE output, a bug: with MPE coming in (KeyboardEDO with its MPE on) the pitch wheel bends 24 times too far; the notes are right. Until it's fixed, the help says to leave the sender's MPE off. The fix is in docs/design.md, "MPE output"
+- [x] MPE output by hand: REAPER on the Mac and on Linux passes (2026-12-24)
+- [ ] MPE output, a bug: with MPE coming in (KeyboardEDO with its MPE on) the pitch wheel bends 24 times too far; the notes are right. Seen on the Mac and on Linux (2026-12-24). Until it's fixed, the help says to leave the sender's MPE off. The fix is in docs/design.md, "MPE output"

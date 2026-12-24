@@ -138,7 +138,7 @@ MIDI 1.0, where every step is otherwise rounded to a semitone: REAPER first of a
   place in MPE and are dropped.
 - **An MPE controller as input isn't supported:** its member channels' bends would all go to the
   master. Telling one from a keyboard on channel 3 needs its MCM, which a host may not pass on.
-- **Known bug: MPE in, as from KeyboardEDO with its MPE on** (found 2026-12-24, not fixed). The notes
+- **Known bug: MPE in, as from KeyboardEDO with its MPE on** (2026-12-24, Mac and Linux; not fixed). The notes
   are right (within 0.25 cents at 31-EDO), since only their keys count. But RPN 0 from any channel
   sets the master's bend range, so the ±48 the sender's setup gives its member channels lands there,
   and its wheel bends 24 times too far: 75 cents measured where 3 were meant. The fix: once an MCM has
