@@ -5,6 +5,8 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-24
+
 ### Added
 
 - **MPE output** (off at first): each note goes out on a channel of its own, bent to its exact step, up

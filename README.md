@@ -13,7 +13,7 @@ EDOSpread12 makes no sound of its own. It changes the notes going to the synth a
 |---|---|
 | Formats | CLAP. AUv2 (macOS) builds from source; ready-built in 0.9.1 |
 | Platforms | Linux x86-64, macOS 26 or later on Apple Silicon. No Windows |
-| Version | 0.9.3 (preview) |
+| Version | 0.9.4 (preview) |
 | License | MIT |
 
 **Downloads:** ready-built plugins are in the
