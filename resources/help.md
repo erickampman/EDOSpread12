@@ -15,7 +15,7 @@
 
 **The map —** [The Circle](#circle) · [The Piano](#piano) · [The Read-out](#readout)
 
-**The controls —** [EDO](#edo) · [Origin](#origin) · [Fill](#fill) · [Fill All Keys](#fill-all) · [MPE Output](#mpe) · [Scale](#scale) · [This EDO](#this-edo)
+**The controls —** [EDO](#edo) · [Origin](#origin) · [Fill](#fill) · [Reset Keys](#reset-keys) · [MPE Output](#mpe) · [MPE Pass-through](#mpe-through) · [Scale](#scale) · [This EDO](#this-edo)
 
 **Playing —** [Hosts and Microtones](#hosts) · [Held Notes and MIDI](#midi) · [Tips](#tips) · [Troubleshooting](#troubleshooting)
 :::
@@ -39,7 +39,7 @@ The defaults (12-EDO, A origin, Nearest) leave every note where it was: EDOSprea
 2. **Turn EDO** in the Tuning panel, say to 19. All 12 keys are refilled with the **Fill** choice (Nearest), so the keyboard plays the 19-EDO steps nearest the notes you know.
 3. **Play.** Keys you hold light up on the piano and on the circle.
 4. **Move a key:** click it on the piano, then drag its marker round the circle to the step you want.
-5. **Start again** with **Fill all keys**.
+5. **Start again** with **Reset keys**.
 6. **See a scale:** choose one from the **Scale** menu under View. Its keys, and the steps they're on, light up.
 
 The host saves every setting with its project.
@@ -51,8 +51,8 @@ The host saves every setting with its project.
 
 **Below it:**
 - **The map**, on the left: the [read-out](#readout) at the top, the [step circle](#circle), and a [piano octave](#piano) from the origin.
-- **Tuning**, on the right: [EDO](#edo), with [Origin](#origin) and [Fill](#fill) side by side below it, then [Fill all keys](#fill-all).
-- **MPE output**, below it: [Off or On](#mpe).
+- **Tuning**, on the right: [EDO](#edo), with [Origin](#origin) and [Fill](#fill) side by side below it, then [Reset keys](#reset-keys).
+- **MPE**, below it: [Output](#mpe) and [Pass-through](#mpe-through), each Off or On.
 - **View**, below that: the [Scale](#scale) menu.
 - **This EDO**, at the bottom: [what the EDO does with the diatonic scale](#this-edo).
 
@@ -137,7 +137,7 @@ How a refill gives the 12 keys their steps:
 :::
 
 ::: {.callout .callout-note .card}
-## Fill All Keys {#fill-all}
+## Reset Keys {#reset-keys}
 Refills all 12 keys with the current Fill, over any hand edits. Use it to start again.
 :::
 
@@ -154,10 +154,19 @@ Refills all 12 keys with the current Fill, over any hand edits. Use it to start 
 - **Two keys on one step** both sound, each on its own channel.
 - **The pitch wheel, pedal and other controllers** go to channel 1, MPE's master channel, for every note. A synth with its MPE off may play in tune but ignore them.
 - **One note's own pressure, bend and timbre** go with that note. Other CLAP note expressions (volume, pan, vibrato, expression) are dropped.
-- **Play it from an ordinary keyboard.** An MPE controller's own per-note bends, pressure and timbre aren't read as such: they'd move every note.
+- **Play it from an ordinary keyboard.** An MPE controller's own per-note bends, pressure and timbre aren't read as such: they'd move every note. If it's in tune already, turn on [MPE pass-through](#mpe-through).
 - **From KeyboardEDO, leave its MPE off** and set it to 12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes keep their steps, but each new one moves the pitch wheel, and glides move every note.
 
 **After you change the synth**, or its MPE switch, the next note played with no others held (and the pedal up) puts the pitches right. **Switching MPE output with keys held** changes only the notes you play next.
+:::
+
+::: {.callout .callout-note .card}
+## MPE Pass-through {#mpe-through}
+**Off** (default) or **On**. Turn it on when what you play from sends **MPE already**, at the pitches you want: those notes go through unchanged, with their bends, pressure and timbre. The map doesn't move them.
+
+- **What counts as MPE:** notes on channels 2 to 16, or on the channels the sender says are its own, where the host passes that on.
+- **Notes on channel 1 are still spread**, so an ordinary keyboard on channel 1 plays the map as before. With MPE output on too, play one or the other at a time: they share channels.
+- **In hosts that send CLAP notes** (Bitwig), notes don't say they were MPE, so they're all spread.
 :::
 
 ::: {.callout .callout-note .card}

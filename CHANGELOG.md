@@ -5,6 +5,17 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
 
 ## [Unreleased]
 
+### Added
+
+- **MPE pass-through** (off at first): notes that are MPE already, with their bends, pressure and
+  timbre, go through unchanged. Notes on channel 1 are still spread.
+
+### Changed
+
+- The editor's MPE output group is now **MPE**, with Output and Pass-through.
+- The editor's "Fill all keys" button is now **Reset keys**. It does the same: every key back to the
+  step the EDO and Fill give, over hand edits.
+
 ## [0.9.5] - 2026-12-24
 
 No changes; released with the other products at 0.9.5.

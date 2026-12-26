@@ -1,8 +1,8 @@
 // ClapTests: drives the built EDOSpread12.clap through the CLAP C API, with no DAW: dlopen,
 // clap_entry, factory, then events in and the output events checked. SpreadCoreTests covers the
-// mapping; this covers the CLAP side: the descriptor, note ports and dialects, the 16 parameters
+// mapping; this covers the CLAP side: the descriptor, note ports and dialects, the 17 parameters
 // (names following the origin, text, flush), MIDI 1.0 promotion and when it's off, CLAP notes,
-// MPE output from every dialect, and state.
+// MPE output from every dialect, MPE pass-through, and state.
 //
 // Usage: edospread12-clap-tests /path/to/EDOSpread12.clap. Silent unless a check fails.
 
@@ -275,7 +275,7 @@ bool openLibrary(const std::string& path) {
 
 namespace ump = uw::ump;
 
-enum : clap_id { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = 15 };
+enum : clap_id { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = 15, kMpeThru = 16 };
 
 // 19-EDO from A, Nearest: the steps for keys A … G#.
 const int kNearest19[12] = {0, 2, 3, 5, 6, 8, 10, 11, 13, 14, 16, 17};
@@ -321,10 +321,11 @@ void testNotePorts() {
 void testParams() {
     Instance r;
     if (!r.ok()) return;
-    CHECK(r.params->count(r.plugin) == 16);
+    CHECK(r.params->count(r.plugin) == 17);
     const char* names[] = {"EDO", "Origin", "Fill", "Step A", "Step A#", "Step B", "Step C", "Step C#",
-                           "Step D", "Step D#", "Step E", "Step F", "Step F#", "Step G", "Step G#", "MPE output"};
-    for (clap_id i = 0; i < 16; ++i) {
+                           "Step D", "Step D#", "Step E", "Step F", "Step F#", "Step G", "Step G#", "MPE output",
+                           "MPE pass-through"};
+    for (clap_id i = 0; i < 17; ++i) {
         clap_param_info_t info{};
         CHECK(r.params->get_info(r.plugin, i, &info));
         CHECK(info.id == i && std::strcmp(info.name, names[i]) == 0);
@@ -347,6 +348,9 @@ void testParams() {
     double v = 0;
     CHECK(r.params->value_to_text(r.plugin, kMpe, 1, text, sizeof(text)) && std::strcmp(text, "On") == 0);
     CHECK(r.params->text_to_value(r.plugin, kMpe, "on", &v) && v == 1);
+    CHECK(r.params->get_info(r.plugin, kMpeThru, &info) && info.default_value == 0 && info.max_value == 1 &&
+          (info.flags & CLAP_PARAM_IS_ENUM) != 0);
+    CHECK(r.params->text_to_value(r.plugin, kMpeThru, "on", &v) && v == 1);
     CHECK(r.params->value_to_text(r.plugin, kOrigin, 9, text, sizeof(text)) && std::strcmp(text, "A") == 0);
     CHECK(r.params->value_to_text(r.plugin, kFill, 0, text, sizeof(text)) && std::strcmp(text, "Floor") == 0);
     CHECK(r.params->value_to_text(r.plugin, kStep0 + 3, 5, text, sizeof(text)) && std::strcmp(text, "5") == 0);
@@ -536,7 +540,7 @@ void testState() {
         CHECK(r.state->save(r.plugin, &os));
     }
     CHECK(sink.bytes == "EDOSpread12 1\nedo 19\norigin 0\nfill 0\nstep1 0\nstep2 2\nstep3 3\nstep4 5\n"
-                        "step5 6\nstep6 8\nstep7 10\nstep8 11\nstep9 13\nstep10 14\nstep11 16\nstep12 17\nmpe 0\nscale None\n");
+                        "step5 6\nstep6 8\nstep7 10\nstep8 11\nstep9 13\nstep10 14\nstep11 16\nstep12 17\nmpe 0\nmpethru 0\nscale None\n");
 
     Instance r;
     if (!r.ok()) return;
@@ -929,6 +933,131 @@ void testMpeState() {
     CHECK(other.state->load(other.plugin, &before) && other.value(kMpe) == 0 && other.value(kEdo) == 19);
 }
 
+// --- MPE pass-through ------------------------------------------------------------------------
+
+// MPE in, as KeyboardEDO's, comes out event for event, with MPE output on or off. What's played on
+// channel 1 is still spread.
+void testThruPassesMpe() {
+    for (bool output : {false, true}) {
+        Instance r(&kMidi1Host);
+        if (!r.ok()) return;
+        Input set;
+        set19(set);
+        set.param(0, kMpe, output);
+        set.param(0, kMpeThru, 1);
+        r.process(set);
+        Input in;
+        rpn(in, 0, 6, 15);
+        rpn(in, 0, 0, 2);
+        for (uint8_t c = 1; c < 16; ++c) rpn(in, c, 0, 48);
+        in.midi1(1, 0xE1, 11, 65);       // a note's bend, before it
+        in.midi1(1, 0x91, 72, 100);
+        in.midi1(2, 0xE2, 3, 60);
+        in.midi1(2, 0x92, 72, 90);       // the same key on another channel
+        in.midi1(3, 0xD1, 50, 0);
+        in.midi1(4, 0xB2, 74, 33);
+        in.midi1(5, 0xE0, 0, 96);        // the master's wheel and pedal
+        in.midi1(6, 0xB0, 64, 127);
+        in.midi1(7, 0x81, 72, 40);
+        in.midi1(8, 0x92, 72, 0);        // a Note On of velocity 0 stays one
+        const auto out = r.process(in);
+        CHECK(out.size() == in.storage.size());
+        if (out.size() != in.storage.size()) continue;
+        for (size_t i = 0; i < out.size(); ++i) {
+            const auto* sent = reinterpret_cast<const clap_event_midi_t*>(in.storage[i].data());
+            CHECK(out[i].type == CLAP_EVENT_MIDI && out[i].time == sent->header.time &&
+                  std::memcmp(out[i].bytes, sent->data, 3) == 0);
+        }
+        Input keyboard;
+        keyboard.midi1(0, 0x90, 74, 100);   // D5: step 8 of 19, 74.05, so 74 without MPE output
+        keyboard.midi1(1, 0x90, 80, 100);   // G#5: step 17, 79.74, so 80
+        const auto spread = r.process(keyboard);
+        CHECK(!spread.empty());
+        if (!output) CHECK(spread.size() == 2 && isMidi1(spread[0], 0, 0x90, 74, 100));
+        else {
+            Receiver synth;
+            synth.take(spread);
+            CHECK(synth.hears(0, 69 + 12 * 8 / 19.0));
+        }
+    }
+}
+
+// The same in MIDI 2.0, as a host that converts MPE sends it.
+void testThruMidi2() {
+    Instance r;
+    if (!r.ok()) return;
+    Input in;
+    set19(in);
+    in.param(0, kMpeThru, 1);
+    in.midi2(1, 0x40200006, 5u << 25);         // a lower zone of 5 members: channels 2-6
+    in.midi2(2, 0x40E30000, 0x9000'0000);
+    in.midi2(2, 0x40934800, 0x8000'0000);      // channel 4
+    in.midi2(3, 0x40964800, 0x8000'0000);      // channel 7: outside the zone, so spread
+    in.midi2(4, 0x40834800, 0);
+    const auto out = r.process(in);
+    CHECK(out.size() == 5);
+    if (out.size() != 5) return;
+    CHECK(out[1].words[0] == 0x40E30000 && out[1].words[1] == 0x9000'0000);
+    CHECK(out[2].words[0] == 0x40934800 && out[2].words[1] == 0x8000'0000);
+    CHECK((out[3].words[1] & 0xFFFF) == kC5Pitch79);
+    CHECK(out[4].words[0] == 0x40834800);
+}
+
+// Off, or with the sender's zone taken down, nothing is passed over.
+void testThruOffAndNoZone() {
+    Instance r;
+    if (!r.ok()) return;
+    Input in;
+    set19(in);
+    in.midi1(1, 0x91, 72, 100);
+    auto out = r.process(in);
+    CHECK(out.size() == 1 && out[0].type == CLAP_EVENT_MIDI2 && (out[0].words[1] & 0xFFFF) == kC5Pitch79);
+    Input down;
+    down.midi1(0, 0x81, 72, 0);
+    down.param(0, kMpeThru, 1);
+    rpn(down, 0, 6, 0);
+    r.process(down);
+    Input again;
+    again.midi1(0, 0x91, 72, 100);
+    out = r.process(again);
+    CHECK(out.size() == 1 && out[0].type == CLAP_EVENT_MIDI2);
+}
+
+// Switched with keys held, each note ends the way it began, and a key struck again ends the first.
+void testThruSwitchedWithKeysHeld() {
+    for (bool output : {false, true})
+        for (bool restrike : {false, true}) {
+            Instance r(&kMidi1Host);
+            if (!r.ok()) return;
+            Receiver synth;
+            Input in;
+            set19(in);
+            in.param(0, kMpe, output);
+            in.param(0, kMpeThru, 1);
+            in.midi1(1, 0x91, 72, 100);
+            synth.take(r.process(in));
+            CHECK(synth.notes.size() == 1);
+            Input off;
+            off.param(0, kMpeThru, 0);
+            if (restrike) off.midi1(1, 0x91, 72, 100);
+            synth.take(r.process(off));
+            CHECK(synth.notes.size() == 1);
+            Input on;
+            if (!restrike) on.midi1(0, 0x81, 72, 0);
+            on.param(1, kMpeThru, 1);
+            if (restrike) on.midi1(2, 0x91, 72, 100), on.midi1(3, 0x81, 72, 0);
+            synth.take(r.process(on));
+            CHECK(synth.clean && synth.notes.empty());
+            // All Notes Off ends a passed note too: its key can start afresh.
+            Input all;
+            all.midi1(0, 0x91, 60, 100);
+            all.midi1(1, 0xB1, 123, 0);
+            all.param(2, kMpeThru, 0);
+            const auto ended = r.process(all);
+            CHECK(ended.size() == 2 && isMidi1(ended[1], 1, 0xB1, 123, 0));
+        }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -958,6 +1087,10 @@ int main(int argc, char** argv) {
     testMpePolyphony();
     testMpeSwitchedWithKeysHeld();
     testMpeState();
+    testThruPassesMpe();
+    testThruMidi2();
+    testThruOffAndNoZone();
+    testThruSwitchedWithKeysHeld();
     testState();
     gEntry->deinit();
     if (failures != 0) {

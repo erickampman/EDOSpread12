@@ -295,8 +295,9 @@ Started</a> · <a href="#window">The Window</a></p>
 href="#piano">The Piano</a> · <a href="#readout">The Read-out</a></p>
 <p><strong>The controls —</strong> <a href="#edo">EDO</a> · <a
 href="#origin">Origin</a> · <a href="#fill">Fill</a> · <a
-href="#fill-all">Fill All Keys</a> · <a href="#mpe">MPE Output</a> · <a
-href="#scale">Scale</a> · <a href="#this-edo">This EDO</a></p>
+href="#reset-keys">Reset Keys</a> · <a href="#mpe">MPE Output</a> · <a
+href="#mpe-through">MPE Pass-through</a> · <a href="#scale">Scale</a> ·
+<a href="#this-edo">This EDO</a></p>
 <p><strong>Playing —</strong> <a href="#hosts">Hosts and Microtones</a>
 · <a href="#midi">Held Notes and MIDI</a> · <a href="#tips">Tips</a> ·
 <a href="#troubleshooting">Troubleshooting</a></p>
@@ -339,8 +340,7 @@ the keyboard plays the 19-EDO steps nearest the notes you know.</li>
 the circle.</li>
 <li><strong>Move a key:</strong> click it on the piano, then drag its
 marker round the circle to the step you want.</li>
-<li><strong>Start again</strong> with <strong>Fill all
-keys</strong>.</li>
+<li><strong>Start again</strong> with <strong>Reset keys</strong>.</li>
 <li><strong>See a scale:</strong> choose one from the
 <strong>Scale</strong> menu under View. Its keys, and the steps they're
 on, light up.</li>
@@ -361,9 +361,9 @@ circle</a>, and a <a href="#piano">piano octave</a> from the
 origin.</li>
 <li><strong>Tuning</strong>, on the right: <a href="#edo">EDO</a>, with
 <a href="#origin">Origin</a> and <a href="#fill">Fill</a> side by side
-below it, then <a href="#fill-all">Fill all keys</a>.</li>
-<li><strong>MPE output</strong>, below it: <a href="#mpe">Off or
-On</a>.</li>
+below it, then <a href="#reset-keys">Reset keys</a>.</li>
+<li><strong>MPE</strong>, below it: <a href="#mpe">Output</a> and <a
+href="#mpe-through">Pass-through</a>, each Off or On.</li>
 <li><strong>View</strong>, below that: the <a href="#scale">Scale</a>
 menu.</li>
 <li><strong>This EDO</strong>, at the bottom: <a href="#this-edo">what
@@ -511,8 +511,8 @@ usual pitch. Never sharp.</li>
 <p><strong>Choosing a Fill here refills all 12 keys.</strong> Fill also
 decides where the circle's arcs break.</p>
 </section>
-<section id="fill-all" class="callout callout-note card">
-<h2>Fill All Keys</h2>
+<section id="reset-keys" class="callout callout-note card">
+<h2>Reset Keys</h2>
 <p>Refills all 12 keys with the current Fill, over any hand edits. Use
 it to start again.</p>
 </section>
@@ -547,7 +547,8 @@ that note. Other CLAP note expressions (volume, pan, vibrato,
 expression) are dropped.</li>
 <li><strong>Play it from an ordinary keyboard.</strong> An MPE
 controller's own per-note bends, pressure and timbre aren't read as
-such: they'd move every note.</li>
+such: they'd move every note. If it's in tune already, turn on <a
+href="#mpe-through">MPE pass-through</a>.</li>
 <li><strong>From KeyboardEDO, leave its MPE off</strong> and set it to
 12-EDO. EDOSpread12 makes the MPE itself. With both on, the notes keep
 their steps, but each new one moves the pitch wheel, and glides move
@@ -557,6 +558,23 @@ every note.</li>
 next note played with no others held (and the pedal up) puts the pitches
 right. <strong>Switching MPE output with keys held</strong> changes only
 the notes you play next.</p>
+</section>
+<section id="mpe-through" class="callout callout-note card">
+<h2>MPE Pass-through</h2>
+<p><strong>Off</strong> (default) or <strong>On</strong>. Turn it on
+when what you play from sends <strong>MPE already</strong>, at the
+pitches you want: those notes go through unchanged, with their bends,
+pressure and timbre. The map doesn't move them.</p>
+<ul>
+<li><strong>What counts as MPE:</strong> notes on channels 2 to 16, or
+on the channels the sender says are its own, where the host passes that
+on.</li>
+<li><strong>Notes on channel 1 are still spread</strong>, so an ordinary
+keyboard on channel 1 plays the map as before. With MPE output on too,
+play one or the other at a time: they share channels.</li>
+<li><strong>In hosts that send CLAP notes</strong> (Bitwig), notes don't
+say they were MPE, so they're all spread.</li>
+</ul>
 </section>
 <section id="scale" class="callout callout-note card">
 <h2>Scale</h2>

@@ -2,14 +2,14 @@
 //
 // The header (the Unlikelyware logo and "EDOSpread12"), the map (SpreadView.hpp: the step circle
 // above a piano octave from the origin), and a Tuning group of the house widget kit (Knob,
-// Dropdown, GroupBox, PopupMenu, copied from NoteGran's): EDO, Origin, Fill, and a Fill button; below
-// it an MPE output group (Off or On), then a View group, whose menu lights a scale's steps on the map (a view only, kept in the plugin's
+// Dropdown, GroupBox, PopupMenu, copied from NoteGran's): EDO, Origin, Fill, and Reset keys; below
+// it an MPE group (Output and Pass-through, each Off or On), then a View group, whose menu lights a scale's steps on the map (a view only, kept in the plugin's
 // state, not a parameter); and a This EDO group (FactsView.hpp), what the chosen EDO does with the
 // diatonic scale: its fifth, its 5L2s steps, and which of three commas it tempers out. Help, at the header's right, opens the help page (resources/help.md) in
 // the browser.
 //
 // Choosing a Fill, or turning EDO, here refills all 12 keys from the Fill, as one gesture with the
-// change (docs/design.md, "Filling the table"); host automation of EDO doesn't. The Fill button
+// change (docs/design.md, "Filling the table"); host automation of EDO doesn't. Reset keys
 // refills with the current choice, after hand edits. A key's marker dragged round the circle sets
 // that key's step. The editor reads every value on its timer and shows what changed, so automation
 // and a loaded state need no push. Edits go out through DPF's editParameter / setParameterValue,
@@ -68,7 +68,7 @@ const Color kTitle(226, 230, 236);
 constexpr int kWidth = DISTRHO_UI_DEFAULT_WIDTH, kHeight = DISTRHO_UI_DEFAULT_HEIGHT;
 
 // Parameter ids (src/plugin.cpp).
-enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = 15, kParamCount = 16 };
+enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = 15, kMpeThru = 16, kParamCount = 17 };
 constexpr uint32_t kScaleMenu = 1000;   // the Scale menu's tag: not a parameter
 
 // The plugin whose UIExporter is being built, for the editor's constructor (gui_set_parent).
@@ -114,24 +114,23 @@ public:
 
         es_param_info_t info{};
         fMpeGroup = std::make_unique<GroupBox>(this);
-        fMpeGroup->setTitle("MPE output");
+        fMpeGroup->setTitle("MPE");
         fMpeGroup->setAccentColor(kAccent);
-        fMpeGroup->setColumns(1);
-        for (uint32_t id : {kOrigin, kFill, kMpe}) {
-            GroupBox* const group = id == kMpe ? fMpeGroup.get() : fGroup.get();
+        fMpeGroup->setColumns(2);
+        for (uint32_t id : {kOrigin, kFill, kMpe, kMpeThru}) {
+            GroupBox* const group = id >= kMpe ? fMpeGroup.get() : fGroup.get();
             auto d = std::make_unique<Dropdown>(group, this);
             d->setId(id);
-            if (id == kMpe) d->setCompact(true);   // the group's title names it
-            else d->setLabel(id == kOrigin ? "Origin" : "Fill");
+            d->setLabel(id == kOrigin ? "Origin" : id == kFill ? "Fill" : id == kMpe ? "Output" : "Pass-through");
             std::vector<std::string> choices;
             if (fPlugin != nullptr && es_param_info(fPlugin, id, &info) && info.labels != nullptr)
                 for (int i = 0; i <= static_cast<int>(info.max - info.min); ++i) choices.emplace_back(info.labels[i]);
             d->setChoices(choices);
             group->addControl(d.get());
-            (id == kOrigin ? fOriginMenu : id == kFill ? fFillMenu : fMpeMenu) = std::move(d);
+            (id == kOrigin ? fOriginMenu : id == kFill ? fFillMenu : id == kMpe ? fMpeMenu : fThruMenu) = std::move(d);
         }
         fFillButton = std::make_unique<Button>(fGroup.get(), this);
-        fFillButton->setLabel("Fill all keys");
+        fFillButton->setLabel("Reset keys");
         fFillButton->setAccentColor(kAccent);
         fGroup->addControl(fFillButton.get());
 
@@ -175,6 +174,7 @@ public:
         fFillMenu.reset();
         fFillButton.reset();
         fMpeMenu.reset();
+        fThruMenu.reset();
         fScaleMenu.reset();
         fFacts.reset();
         fGroup.reset();
@@ -218,7 +218,7 @@ protected:
         fMenu->openFor(d->getId(), d->choices(), d->index(), x, y + h, y, w, static_cast<int>(getHeight()));
     }
     void menuSelected(PopupMenu* menu, int index) override {
-        if (menu->tag() == kOrigin || menu->tag() == kMpe) {
+        if (menu->tag() == kOrigin || menu->tag() == kMpe || menu->tag() == kMpeThru) {
             const auto id = static_cast<uint32_t>(menu->tag());
             editParameter(id, true);
             set(id, index);
@@ -242,7 +242,7 @@ protected:
         if (!focus && fMenu != nullptr) fMenu->dismiss();
     }
 
-    // --- the Fill button: the current Fill again, over hand edits ---
+    // --- Reset keys: the current Fill again, over hand edits ---
     void buttonClicked(Button*) override {
         for (uint32_t d = 0; d < 12; ++d) editParameter(kStep0 + d, true);
         refill(edo(), fill());
@@ -338,6 +338,7 @@ private:
         fOriginMenu->setIndex(static_cast<int>(std::lround(fValues[kOrigin])));
         fFillMenu->setIndex(static_cast<int>(std::lround(fValues[kFill])));
         fMpeMenu->setIndex(static_cast<int>(std::lround(fValues[kMpe])));
+        fThruMenu->setIndex(static_cast<int>(std::lround(fValues[kMpeThru])));
         std::array<int, 12> steps{};
         for (uint32_t d = 0; d < 12; ++d) steps[d] = static_cast<int>(std::lround(fValues[kStep0 + d]));
         fView->setModel(edo(), static_cast<int>(std::lround(fValues[kOrigin])), static_cast<int>(std::lround(fValues[kFill])),
@@ -367,13 +368,13 @@ private:
         fView->setUiScale(s);
 
         // Tuning takes what the others leave: three rows, EDO's the tallest.
-        const int mpeH = static_cast<int>(66 * s);
+        const int mpeH = static_cast<int>(86 * s);
         const int scaleH = static_cast<int>(86 * s), factsH = static_cast<int>(134 * s);
         const int tuningH = std::min(bodyH - mpeH - scaleH - factsH - 3 * gap, static_cast<int>(430 * s));
         fGroup->setAbsolutePos(M + viewW + gap, hdr);
         fGroup->setSize(static_cast<uint>(sideW), static_cast<uint>(tuningH));
         fGroup->setUiScale(s);
-        {   // Origin and Fill side by side, Fill all keys below them, EDO above in the rest
+        {   // Origin and Fill side by side, Reset keys below them, EDO above in the rest
             int x, y, w, h;
             fGroup->contentBounds(x, y, w, h);
             const int menuH = static_cast<int>(46 * s), buttonH = static_cast<int>(34 * s);
@@ -393,6 +394,7 @@ private:
         fMpeGroup->setUiScale(s);
         fMpeGroup->relayout();
         fMpeMenu->setUiScale(s);
+        fThruMenu->setUiScale(s);
         fScaleGroup->setAbsolutePos(M + viewW + gap, scaleY);
         fScaleGroup->setSize(static_cast<uint>(sideW), static_cast<uint>(scaleH));
         fScaleGroup->setUiScale(s);
@@ -418,7 +420,7 @@ private:
     std::unique_ptr<GroupBox>   fGroup;
     std::unique_ptr<Knob>       fEdoKnob;
     std::unique_ptr<GroupBox>   fMpeGroup;
-    std::unique_ptr<Dropdown>   fOriginMenu, fFillMenu, fMpeMenu;
+    std::unique_ptr<Dropdown>   fOriginMenu, fFillMenu, fMpeMenu, fThruMenu;
     std::unique_ptr<Button>     fFillButton;
     std::unique_ptr<GroupBox>   fScaleGroup;
     std::unique_ptr<Dropdown>   fScaleMenu;

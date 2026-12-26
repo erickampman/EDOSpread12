@@ -26,7 +26,7 @@ keeps the plugin it loaded first.
 - **Notes always end.** Every sounding note is latched to where it went (uw-core's `NoteRemap` and
   `ClapNoteRemap`), and its Note Off and per-note messages use the latch, so a map changed while
   notes are held moves only new notes. Two keys on one output key: the second ends the first.
-- **Refill only in the editor.** Turning EDO, choosing a Fill or "Fill all keys" in the editor
+- **Refill only in the editor.** Turning EDO, choosing a Fill or "Reset keys" in the editor
   refills the table as one gesture; a host's own change to EDO only clamps the steps to 0 … N.
 - **Real time.** No allocation, locks or threads on the audio thread. Values reach `process()`
   through atomics; `state_load` stores them and the next block applies them, and an Origin change

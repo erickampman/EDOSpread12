@@ -51,6 +51,7 @@ tempers out the meantone, augmented and diminished commas. The **?** at the top 
 | Fill | Floor, Nearest | Nearest |
 | Step A … Step G# | 0 … N: each key's step, named for its key from the origin | the 12-EDO steps |
 | MPE output | Off, On: each note on a channel of its own, bent to its step | Off |
+| MPE pass-through | Off, On: notes that are MPE already go through unchanged | Off |
 
 The defaults leave every note where it was. Turning EDO or choosing a Fill in the editor refills all
 12 keys; a host automating EDO only clamps the steps to the new range, so it never undoes your
@@ -72,6 +73,8 @@ a channel's messages to MPE's master channel.
   its own channel (2 to 16, 15 notes at once), bent to its step within 0.3 cents. Turn on MPE in the
   synth too, with a per-note bend range of 48 semitones. Play it from a keyboard with its own MPE
   off (KeyboardEDO's too): with both on, each new note moves the wheel, and glides move every note.
+- **MPE pass-through,** an option: what comes in as MPE (channels 2 to 16, or the zone the sender
+  declares) goes out as it came, already at its own pitch. Notes on channel 1 are still spread.
 - **No stuck notes.** Each sounding note remembers where it went, so changing the map while notes
   are held moves only new notes. Two keys landing on one step end cleanly.
 

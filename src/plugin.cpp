@@ -1,6 +1,6 @@
 // src/plugin.cpp — EDOSpread12: the CLAP plugin around SpreadCore. A note effect with one note
-// input and one note output port and 16 parameters (EDO, Origin, Fill, a step for each of the 12
-// keys from the origin, and MPE output). Hand-written CLAP entry point, as Retune's, so the ports can speak
+// input and one note output port and 17 parameters (EDO, Origin, Fill, a step for each of the 12
+// keys from the origin, MPE output and MPE pass-through). Hand-written CLAP entry point, as Retune's, so the ports can speak
 // MIDI 2.0.
 //
 // The ports advertise CLAP | MIDI | MIDI2 and prefer MIDI2 (docs/design.md: MIDI 2.0 is the base
@@ -14,6 +14,9 @@
 // With MPE output on, every note, whatever its dialect, leaves as MPE in CLAP_EVENT_MIDI instead
 // (MpeSpread.h; docs/design.md, "MPE output"): microtones where only MIDI 1.0 goes, as in REAPER.
 // A note ends the way it began, so switching it with keys held leaves none stuck.
+//
+// With MPE pass-through on, notes that come in on MPE's member channels, and all that goes with
+// them, leave as they came (MpeInput.h; docs/design.md, "MPE pass-through").
 //
 // Inside clap-wrapper (the AUv2) the ports prefer MIDI 2.0 too, and MIDI 1.0 is promoted: the
 // wrapper is erickampman/clap-wrapper's unlikelyware branch, whose AUv2 asks the host for
@@ -39,6 +42,7 @@
 #include <cstring>
 #include <string>
 
+#include "MpeInput.h"
 #include "MpeSpread.h"
 #include "SpreadCore.h"
 #include "plugin_gui.h"
@@ -58,7 +62,7 @@ namespace es  = edospread12;
 // Parameters (appended, never inserted: the ids are the indices)
 // ---------------------------------------------------------------------------------------------
 
-enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = kStep0 + es::kKeys };
+enum : uint32_t { kEdo = 0, kOrigin = 1, kFill = 2, kStep0 = 3, kMpe = kStep0 + es::kKeys, kMpeThru };
 
 struct ParamSpec {
     const char* name;     // the step parameters' names come from the origin (stepName)
@@ -84,9 +88,10 @@ constexpr ParamSpec kParams[] = {
     {"Step 11", "step11", 0, es::kMaxEdo, 10},
     {"Step 12", "step12", 0, es::kMaxEdo, 11},
     {"MPE output", "mpe", 0, 1, 0},
+    {"MPE pass-through", "mpethru", 0, 1, 0},
 };
 constexpr uint32_t kParamCount = sizeof(kParams) / sizeof(kParams[0]);
-static_assert(kParamCount == kMpe + 1);
+static_assert(kParamCount == kMpeThru + 1);
 
 const char* const kNoteNames[es::kKeys] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 const char* const kFillNames[]          = {"Floor", "Nearest"};
@@ -94,7 +99,7 @@ const char* const kMpeNames[]           = {"Off", "On"};
 
 // A menu parameter's names, one per value from 0; null for a number.
 const char* const* namesOf(uint32_t id) {
-    return id == kOrigin ? kNoteNames : id == kFill ? kFillNames : id == kMpe ? kMpeNames : nullptr;
+    return id == kOrigin ? kNoteNames : id == kFill ? kFillNames : id == kMpe || id == kMpeThru ? kMpeNames : nullptr;
 }
 
 double clampParam(uint32_t index, double value) {
@@ -157,6 +162,8 @@ struct Plugin {
     // Notes sent through `core` or `clapNotes`, by group and channel, then key: their ends and
     // expression go the same way after MPE is switched on.
     std::bitset<128>  direct[256];
+    es::MpeInput      mpeIn;       // which input channels are MPE's; likewise
+    std::bitset<128>  passed[256]; // notes passed through as MPE, which end the same way
     double            sampleRate = 48000.0;
     double            blockStart = 0;       // seconds of audio processed before this block
     std::string       scratch;
@@ -324,9 +331,70 @@ bool isForOneNote(const uw::MidiMessage& m) {
     }
 }
 
+bool thruOn(const Plugin* p) { return value(p, kMpeThru) != 0; }
+
+// The end of a note, in `m`'s protocol.
+uw::MidiMessage endOf(const uw::MidiMessage& m) {
+    const auto group = ump::group(m), channel = ump::channel(m), key = ump::noteNumber(m);
+    return ump::messageType(m) == ump::MessageType::Midi2ChannelVoice ? ump::midi2NoteOff(group, channel, key)
+                                                                      : ump::midi1NoteOff(group, channel, key);
+}
+
+// MPE pass-through: true if `m` is MPE's, and has gone out as it came. A note ends the way it began,
+// so switching with keys held leaves none stuck.
+bool passMpe(Plugin* p, const clap_event_header_t* in, uint16_t port, const uw::MidiMessage& m,
+             const clap_output_events_t* out) {
+    p->mpeIn.watch(m);
+    if (!ump::isChannelVoice(m)) return false;   // passes anyway
+    const int         channel = ump::group(m) * 16 + ump::channel(m);
+    std::bitset<128>& passed  = p->passed[channel];
+    std::bitset<128>& direct  = p->direct[channel];
+    const bool        on      = thruOn(p);
+    uw::MidiMessage   results[es::MpeSpread::kMaxOut];
+
+    if (ump::isNoteOn(m)) {
+        const int  key  = ump::noteNumber(m);
+        const bool pass = on && p->mpeIn.isMember(channel);   // a master channel's notes are a keyboard's
+        const auto end  = endOf(m);
+        if (!pass) {
+            if (passed[size_t(key)]) {   // the same key, from before the switch: ended first
+                pushMessages(in, port, &end, 1, out);
+                passed[size_t(key)] = false;
+            }
+            return false;
+        }
+        if (direct[size_t(key)]) {
+            pushMessages(in, port, results, p->core.process(end, results), out);
+            direct[size_t(key)] = false;
+        }
+        pushMessages(in, port, results, p->mpe.noteOff(channel, key, -1, results), out);
+        passed[size_t(key)] = true;
+    } else if (isForOneNote(m)) {
+        const auto key = size_t(ump::noteNumber(m));
+        if (!passed[key]) return false;
+        if (ump::isNoteOff(m)) passed[key] = false;
+    } else {
+        // The channel's own: bends, pressure, CC 74, the zone's setup. Also while a note from before
+        // it was switched off is held.
+        if (!(on && p->mpeIn.covers(channel)) && passed.none()) return false;
+        const auto number = (m.words[0] >> 8) & 0x7F;
+        if (ump::status(m) == ump::Status::ControlChange && (number == 120 || number >= 123)) {
+            // Ends the channel's notes, whichever way they went.
+            pushMessages(in, port, results, p->mpe.noteOff(channel, -1, -1, results), out);
+            passed.reset();
+            direct.reset();
+            pushMessages(in, port, results, p->core.process(m, results), out);
+            return true;
+        }
+    }
+    push(out, in);
+    return true;
+}
+
 // Run one UMP through MPE output or the core, and push what comes out.
 void spreadAndPush(Plugin* p, const clap_event_header_t* in, uint16_t port, const uw::MidiMessage& m,
                    const clap_output_events_t* out) {
+    if (passMpe(p, in, port, m, out)) return;
     bool viaMpe = false;
     if (ump::isChannelVoice(m)) {
         const int         channel = ump::group(m) * 16 + ump::channel(m);
@@ -335,11 +403,8 @@ void spreadAndPush(Plugin* p, const clap_event_header_t* in, uint16_t port, cons
         viaMpe = mpeOn(p);
         if (ump::isNoteOn(m)) {
             if (viaMpe && direct[size_t(key)]) {   // the same key, from before the switch: ended first
-                const uw::MidiMessage end = ump::messageType(m) == ump::MessageType::Midi2ChannelVoice
-                                                ? ump::midi2NoteOff(ump::group(m), ump::channel(m), uint8_t(key))
-                                                : ump::midi1NoteOff(ump::group(m), ump::channel(m), uint8_t(key));
-                uw::MidiMessage   results[es::kMaxOut];
-                pushMessages(in, port, results, p->core.process(end, results), out);
+                uw::MidiMessage results[es::kMaxOut];
+                pushMessages(in, port, results, p->core.process(endOf(m), results), out);
             } else if (!viaMpe && p->mpe.owns(channel, key, -1)) {
                 uw::MidiMessage results[es::MpeSpread::kMaxOut];
                 pushMessages(in, port, results, p->mpe.noteOff(channel, key, -1, results), out);
@@ -446,9 +511,10 @@ void spreadClapNote(Plugin* p, const clap_event_header_t* h, const clap_output_e
     if (others) p->clapNotes.process(h, out);
 }
 
-// MPE was switched off and its last note has ended: the zone is taken down.
+// MPE was switched off and its last note has ended: the zone is taken down. Not while MPE passes
+// through, which needs it.
 void closeMpe(Plugin* p, const clap_output_events_t* out) {
-    if (mpeOn(p) || !p->mpe.open() || p->mpe.sounding()) return;
+    if (mpeOn(p) || thruOn(p) || !p->mpe.open() || p->mpe.sounding()) return;
     uw::MidiMessage           results[es::MpeSpread::kMaxOut];
     const clap_event_header_t start{sizeof(start), 0, CLAP_CORE_EVENT_SPACE_ID, 0, 0};
     pushMessages(&start, 0, results, p->mpe.close(results), out);
@@ -459,6 +525,7 @@ void resetNotes(Plugin* p) {
     p->clapNotes.reset();
     p->mpe.reset();
     for (auto& keys : p->direct) keys.reset();
+    for (auto& keys : p->passed) keys.reset();
     releaseAll(p);
     publishHeld(p);
 }
@@ -645,7 +712,7 @@ bool params_value_to_text(const clap_plugin_t*, clap_id id, double value, char* 
 
 bool params_text_to_value(const clap_plugin_t*, clap_id id, const char* text, double* out) {
     if (id >= kParamCount) return false;
-    // Origin, Fill and MPE output take their names too ("A#", "nearest", "on"), ignoring case.
+    // Origin, Fill and the MPE switches take their names too ("A#", "nearest", "on"), ignoring case.
     if (const char* const* names = namesOf(id)) {
         const int count = int(kParams[id].max) + 1;
         for (int i = 0; i < count; ++i)
@@ -714,6 +781,7 @@ bool state_load(const clap_plugin_t* plugin, const clap_istream_t* stream) {
     if (text.rfind("EDOSpread12 ", 0) != 0) return false;   // empty, or not ours
     p->scale.store(0, std::memory_order_relaxed);            // a state saved before Scale has none
     p->values[kMpe].store(0, std::memory_order_relaxed);     // nor before MPE output
+    p->values[kMpeThru].store(0, std::memory_order_relaxed); // or pass-through
 
     size_t pos = text.find('\n');
     while (pos != std::string::npos && pos + 1 < text.size()) {

@@ -79,6 +79,7 @@ rule.
     parameter info (`CLAP_PARAM_RESCAN_INFO`, allowed while active). Indexed from the origin, not from C, so
     changing Origin moves the whole pattern, not each key's step (decided 2026-10-29).
   - 15 `MPE output` (2026-12-24): Off | On, default Off. "MPE output", below.
+  - 16 `MPE pass-through` (2026-12-25): Off | On, default Off. "MPE pass-through", below.
   - Default state: 12-EDO, A origin, Nearest, so every key plays its own pitch: EDOSpread12 does
     nothing until you change it. (A MIDI 2.0 note does come out with a Pitch 7.9 attribute equal to its
     own key: uw-core's `transposeNote79` always writes one, as in Retune at Steps 0. Same pitch.)
@@ -149,6 +150,23 @@ MIDI 1.0, where every step is otherwise rounded to a semitone: REAPER first of a
   zone is taken down after its last note: RPN 6 with no members, bends centred and ranges back to ±2,
   so a keyboard on channels 2-16 bends as before.
 
+## MPE pass-through
+
+An option (2026-12-25, `src/MpeInput.h`), off by default: notes that are MPE already, which have their
+own pitch, go through unchanged, event for event, whether MPE output is on or off.
+
+- **What counts as MPE** is the channel. A sender's MCM (RPN 6, in MIDI 1.0 or 2.0) says which are its
+  zone's; it's watched for even while the option is off. Until one comes in, as some hosts don't pass it
+  on, the usual lower zone is assumed: members 2-16, master 1. An MCM of no members ends the zone.
+- **Notes on member channels pass,** with everything else on those channels and on the master (its
+  wheel, pedal, and the setup itself, which MPE output would otherwise drop or rewrite).
+- **Notes on a master channel are spread,** so an ordinary keyboard on channel 1 still works. With MPE
+  output on as well, its notes and the passed ones share channels 2-16 and can take each other's: play
+  one at a time.
+- **CLAP note events are always spread:** nothing in them says they began as MPE.
+- **Switched with keys held,** each note ends the way it began (`Plugin::passed`). MPE output's zone isn't
+  taken down while pass-through is on, as the passed notes need it.
+
 ## Editor
 
 DPF for drawing only, with NoteGran's widget kit (`src/UI`: Knob, Dropdown, GroupBox, PopupMenu, Logo)
@@ -170,7 +188,7 @@ Laid out top to bottom (2026-10-29):
   - *Floor:* each arc runs from its key's 12-TET pitch up to the next key's; a step is in the arc of
     the key at or below it.
 
-  Changing Fill moves the arcs at once, even before the Fill button is pressed, so you can see what a
+  Changing Fill moves the arcs at once, even before Reset keys is pressed, so you can see what a
   refill would do.
 - **The piano octave**, laid out straight below the circle, one octave starting at the origin key.
   Click a key to select it.
@@ -184,7 +202,7 @@ Laid out top to bottom (2026-10-29):
   leaves the step as it is. Clicking the ring away from any mark moves the selected key there.
 - **Read-out** for the selected key: its step and its offset in cents from the key's 12-TET pitch
   ("C → step 5 of 19, 316¢, +16¢").
-- **Controls:** EDO knob, Origin dropdown, Fill dropdown and a "Fill all keys" button (refills with
+- **Controls:** EDO knob, Origin dropdown, Fill dropdown and a "Reset keys" button ("Fill all keys" until 2026-12-25; refills with
   the current choice, over hand edits).
 - **Scale** (2026-11-04), a menu in a View group below Tuning: None (default) or one of 29 scales
   (SpreadCore.h, `kScales`), counted from the origin. The list is NoteGran Chords' 25 (KeyboardEDO
@@ -199,8 +217,9 @@ Laid out top to bottom (2026-10-29):
   parameter (nothing to automate), but it's kept in the state by name (a `scale <name>` line, so a
   change to the menu moves no saved choice; a state without one, or with a name not in the menu, is
   None), and the editor marks the state dirty when it changes.
-- **MPE output** (2026-12-24), a group below Tuning with one menu, Off or On.
-- **Tuning's layout** (2026-11-04): Origin and Fill side by side, Fill all keys below them, and the
+- **MPE** (2026-12-24), a group below Tuning: Output and, since 2026-12-25, Pass-through, each a menu,
+  Off or On.
+- **Tuning's layout** (2026-11-04): Origin and Fill side by side, Reset keys below them, and the
   EDO knob above in what's left, laid out by hand rather than by GroupBox's equal rows, so the knob
   keeps its size with This EDO below.
 - **This EDO** (2026-11-04), a group below View: what the chosen EDO does with the diatonic scale,
