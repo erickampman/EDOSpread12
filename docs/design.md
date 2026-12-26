@@ -169,8 +169,8 @@ own pitch, go through unchanged, event for event, whether MPE output is on or of
 
 ## Editor
 
-DPF for drawing only, with NoteGran's widget kit (`src/UI`: Knob, Dropdown, GroupBox, PopupMenu, Logo)
-and one accent colour, sea green. One window, 860 × 600 at 1×, scaling from 0.8× and keeping its
+DPF for drawing only, with the house widget kit (uw-ui, `external/uw-ui`: Knob, Dropdown, GroupBox,
+PopupMenu, HelpButton, Logo; until 2026-12-26 a copy of NoteGran's in `src/UI`) and one accent colour, sea green. One window, 860 × 600 at 1×, scaling from 0.8× and keeping its
 shape. As built (2026-10-29): `src/UI/SpreadView.hpp` is the circle and piano, `EDOSpread12UI.cpp`
 the window and the CLAP gui extension, `src/plugin_gui.h` the seam to the plugin (as NoteGran's).
 

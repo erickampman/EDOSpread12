@@ -1,8 +1,8 @@
 // EDOSpread12UI.cpp — EDOSpread12's editor (docs/design.md, "Editor"), DPF + NanoVG, after NoteGran's.
 //
 // The header (the Unlikelyware logo and "EDOSpread12"), the map (SpreadView.hpp: the step circle
-// above a piano octave from the origin), and a Tuning group of the house widget kit (Knob,
-// Dropdown, GroupBox, PopupMenu, copied from NoteGran's): EDO, Origin, Fill, and Reset keys; below
+// above a piano octave from the origin), and a Tuning group of the house widget kit (uw-ui: Knob,
+// Dropdown, GroupBox, PopupMenu): EDO, Origin, Fill, and Reset keys; below
 // it an MPE group (Output and Pass-through, each Off or On), then a View group, whose menu lights a scale's steps on the map (a view only, kept in the plugin's
 // state, not a parameter); and a This EDO group (FactsView.hpp), what the chosen EDO does with the
 // diatonic scale: its fifth, its 5L2s steps, and which of three commas it tempers out. Help, at the header's right, opens the help page (resources/help.md) in
@@ -28,18 +28,21 @@
 #include <string>
 #include <vector>
 
-#include "Dropdown.hpp"
 #include "FactsView.hpp"
-#include "HelpButton.hpp"
-#include "uw/dgl/VersionText.hpp"   // uw-core: the version in the header
 #include "EmbeddedResources.hpp"   // build-time: the logo's bytes
-#include "GroupBox.hpp"
-#include "Knob.hpp"
-#include "Logo.hpp"
-#include "PopupMenu.hpp"
 #include "SpreadCore.h"
 #include "SpreadView.hpp"
 #include "plugin_gui.h"
+#include "uw/dgl/HelpWindow.hpp"    // uw-core: the help page in its own window
+#include "uw/dgl/VersionText.hpp"   // uw-core: the version in the header
+#include "uw/ui/BackingScale.hpp"
+#include "uw/ui/Dropdown.hpp"
+#include "uw/ui/GroupBox.hpp"
+#include "uw/ui/HelpButton.hpp"
+#include "uw/ui/Knob.hpp"
+#include "uw/ui/Logo.hpp"
+#include "uw/ui/PopupMenu.hpp"
+#include "uw/ui/Theme.hpp"
 
 START_NAMESPACE_DISTRHO
 
@@ -53,6 +56,7 @@ using DGL_NAMESPACE::Knob;
 using DGL_NAMESPACE::Logo;
 using DGL_NAMESPACE::PopupMenu;
 using DGL_NAMESPACE::SpreadView;
+using DGL_NAMESPACE::uiTheme;
 
 namespace es = edospread12;
 
@@ -62,6 +66,7 @@ namespace {
 
 const Color kAccent(120, 200, 170);   // EDOSpread12's own: sea green
 const Color kWindow(26, 28, 33);
+const Color kPanel(40, 43, 50), kPanelBorder(62, 67, 77);   // the groups' charcoal
 const Color kTitle(226, 230, 236);
 
 // The design size; the editor scales from it, keeping its shape.
@@ -84,6 +89,8 @@ public:
         if (fPlugin == nullptr) fPlugin = gCreatingFor;
         setGeometryConstraints(kWidth * 4 / 5, kHeight * 4 / 5, true, false);   // from 0.8×, keeping its shape
         fHasFont = loadSharedResources();
+        uiTheme().panel       = kPanel;   // before the first widget is made
+        uiTheme().panelBorder = kPanelBorder;
 
         fLogo = std::make_unique<Logo>(this, EmbeddedResources::Unlikelyware_Final_ColorData,
                                        EmbeddedResources::Unlikelyware_Final_ColorDataSize);
@@ -154,11 +161,7 @@ public:
         fFacts->setAccent(kAccent);
         fFactsGroup->addControl(fFacts.get());
 
-        // help.md shows the logo as "Unlikelyware.png".
-        fHelp = std::make_unique<HelpButton>(this, "EDOSpread12 Help",
-            EmbeddedResources::helpData, EmbeddedResources::helpDataSize,
-            std::vector<DGL_NAMESPACE::uwhelp::Image>{{"Unlikelyware.png", EmbeddedResources::Unlikelyware_Final_ColorData,
-                                                       EmbeddedResources::Unlikelyware_Final_ColorDataSize}});
+        fHelp = std::make_unique<HelpButton>(this, [this] { openHelp(); });
         fMenu = std::make_unique<PopupMenu>(this, this);   // last, so it draws on top
 
         refresh(true);
@@ -347,6 +350,13 @@ private:
         fView->setScale(es::kScales[fScale].keys);
     }
 
+    // The help page, in a window of its own. help.md shows the logo as "Unlikelyware.png".
+    void openHelp() {
+        fHelpWindow.open(*this, "EDOSpread12 Help", EmbeddedResources::helpData, EmbeddedResources::helpDataSize,
+                         {{"Unlikelyware.png", EmbeddedResources::Unlikelyware_Final_ColorData,
+                           EmbeddedResources::Unlikelyware_Final_ColorDataSize}});
+    }
+
     void layout() {
         const int   W = static_cast<int>(getWidth()), H = static_cast<int>(getHeight());
         const float s = scale();
@@ -428,6 +438,7 @@ private:
     std::unique_ptr<FactsView>  fFacts;
     int                         fScale = 0;   // index into es::kScales
     std::unique_ptr<HelpButton> fHelp;
+    DGL_NAMESPACE::uwhelp::HelpOpener fHelpWindow;   // while the editor is open
     std::unique_ptr<PopupMenu>  fMenu;
     bool                        fEdoDragging       = false;
     bool                        fHasFont           = false;
@@ -461,15 +472,11 @@ struct GuiState {
     clap_id  timerId         = 0;
 };
 
-#ifdef __APPLE__
-extern "C" double es_gui_backing_scale(uintptr_t nsView);   // BackingScale_mac.mm
-#endif
-
 // Host units → pixels: on macOS the backing scale of the window the editor is in now (DPF caches
 // its own once, maybe from the wrong screen); on X11 the sizes are pixels already.
 double liveScale(const GuiState* gui) {
 #ifdef __APPLE__
-    return es_gui_backing_scale(gui->parentWindow);
+    return uw_ui_backing_scale(gui->parentWindow);
 #else
     (void)gui;
     return 1.0;

@@ -34,12 +34,13 @@ keeps the plugin it loaded first.
 - **The core has no CLAP in it** (`src/SpreadCore.*`): EDOSpread12's own code is the mapping, and
   latching, dialects and MIDI 1.0 promotion are uw-core's, shared with Retune.
 
-## Changing uw-core or DPF
+## Changing uw-core, uw-ui or DPF
 
 UMP code comes from uw-core (`uw::ump`, `uw::clap-notes`); EDOSpread12 writes no UMP parsing of its
 own. A change it needs there, or in DPF, is committed and pushed first (pugl, then DPF), then the
 pin moves here. `git config push.recurseSubmodules check` makes git refuse a pin the other repo's
-remote doesn't have yet.
+remote doesn't have yet. The editor's widgets come from uw-ui, and a change to one
+goes there first in the same way.
 
 ## Third-party code and licenses
 

@@ -105,6 +105,7 @@ Pass these to the first command (`cmake -B build ... -DNAME=VALUE`).
 | Option | Default | Effect |
 |---|---|---|
 | `EDOSPREAD12_UW_CORE_DIR` | `external/uw-core` | Build against another uw-core clone (below). |
+| `EDOSPREAD12_UW_UI_DIR` | `external/uw-ui` | Build against another uw-ui clone, the same way. |
 
 ## Checking a build
 

@@ -67,7 +67,7 @@ The host saves every setting with its project.
 |---|---|
 | Drag the EDO knob up or down | Change EDO |
 | Control-drag | Ten times finer (Control on the Mac too) |
-| Scroll over the knob | Change EDO |
+| Scroll over the knob | Change EDO, one per notch |
 | Double-click or Shift-click the knob | Back to 12 |
 | Click a menu | Opens its list; click a choice, or click elsewhere to close it (a long list, such as Scale's, is in two columns) |
 | Click a piano key, or its mark on the circle | Selects that key |

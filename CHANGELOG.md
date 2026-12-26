@@ -15,6 +15,8 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
 - The editor's MPE output group is now **MPE**, with Output and Pass-through.
 - The editor's "Fill all keys" button is now **Reset keys**. It does the same: every key back to the
   step the EDO and Fill give, over hand edits.
+- The editor's EDO knob is flat: a solid cap with a pointer, and a ring that shows the value. It turns
+  in whole steps, and a click of the wheel is one EDO.
 
 ## [0.9.5] - 2026-12-24
 
