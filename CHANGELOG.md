@@ -17,6 +17,8 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
   step the EDO and Fill give, over hand edits.
 - The editor's EDO knob is flat: a solid cap with a pointer, and a ring that shows the value. It turns
   in whole steps, and a click of the wheel is one EDO.
+- The shared editor code (uw-ui) is updated to the version the other products use. It changes nothing
+  else in this editor.
 
 ## [0.9.5] - 2026-12-24
 
