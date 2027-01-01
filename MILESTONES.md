@@ -68,7 +68,7 @@
 - [x] README.md, in Retune's shape: what it does, how it maps, the editor, parameters, hosts, installing (2026-10-29)
 - [x] BUILDING.md in the shared layout, with tools/fetch_deps.sh; a fresh clone builds and passes its tests by it (macOS)
 - [x] THIRD_PARTY_NOTICES.md: every bundled component, with its license text (ReleaseUMP's generator, EDOSpread12 added)
-- [ ] The Linux build checked (the same steps; nothing Linux-specific is untested in the code, but it hasn't been built there)
+- [x] The Linux build checked (the same steps): built there, and used in REAPER for the MPE pass-through check (reported 2027-01-01)
 - [x] Help page (resources/help.md → help.html, the shared template) and a Help button in the editor (2026-11-03)
 
 ## Later
@@ -79,5 +79,5 @@
 - [x] MPE output, a bug: with MPE coming in (KeyboardEDO with its MPE on) the pitch wheel bent 24 times too far. Fixed 2026-12-24 (docs/design.md, "MPE output"), with a test
 - [x] By hand: KeyboardEDO with its MPE on into EDOSpread12's MPE output in REAPER, on the Mac and Linux: the Bend wheel bends as far as it says. Passes on both (2026-12-24)
 - [x] MPE pass-through, an option: notes that are MPE already go through unchanged (2026-12-25; docs/design.md, "MPE pass-through")
-- [ ] MPE pass-through by hand: KeyboardEDO with its MPE on, in REAPER. On the Mac, 2026-12-31: KeyboardEDO at 31-EDO into PlainOldSynth with its MPE on stays in 31-EDO with MPE output off or on, and goes to the 19-EDO map with pass-through off and MPE output on. With pass-through on, a held chord and a glide over a held note pass too, with MPE output off and on. Left: all of it on Linux
+- [x] MPE pass-through by hand: KeyboardEDO with its MPE on, in REAPER. On the Mac, 2026-12-31: KeyboardEDO at 31-EDO into PlainOldSynth with its MPE on stays in 31-EDO with MPE output off or on, and goes to the 19-EDO map with pass-through off and MPE output on. With pass-through on, a held chord and a glide over a held note pass too, with MPE output off and on. Passes on Linux too (reported 2027-01-01)
 - [ ] MPE input: an MPE controller's per-note bends, pressure and CC 74 to their own notes, not to every note
