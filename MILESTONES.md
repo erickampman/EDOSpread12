@@ -79,5 +79,5 @@
 - [x] MPE output, a bug: with MPE coming in (KeyboardEDO with its MPE on) the pitch wheel bent 24 times too far. Fixed 2026-12-24 (docs/design.md, "MPE output"), with a test
 - [x] By hand: KeyboardEDO with its MPE on into EDOSpread12's MPE output in REAPER, on the Mac and Linux: the Bend wheel bends as far as it says. Passes on both (2026-12-24)
 - [x] MPE pass-through, an option: notes that are MPE already go through unchanged (2026-12-25; docs/design.md, "MPE pass-through")
-- [ ] MPE pass-through by hand: KeyboardEDO with its MPE on, in REAPER
+- [ ] MPE pass-through by hand: KeyboardEDO with its MPE on, in REAPER. On the Mac, 2026-12-31: KeyboardEDO at 31-EDO into PlainOldSynth with its MPE on stays in 31-EDO with MPE output off or on, and goes to the 19-EDO map with pass-through off and MPE output on. With pass-through on, a held chord and a glide over a held note pass too, with MPE output off and on. Left: all of it on Linux
 - [ ] MPE input: an MPE controller's per-note bends, pressure and CC 74 to their own notes, not to every note
