@@ -5,6 +5,8 @@ All notable changes to EDOSpread12. Versions follow the git tags; the format is
 
 ## [Unreleased]
 
+## [0.9.6] - 2027-01-01
+
 ### Added
 
 - **MPE pass-through** (off at first): notes that are MPE already, with their bends, pressure and
